@@ -12,6 +12,7 @@ namespace Ui
         private VisualElement _gridContainer;
         private readonly VisualElement[] _cells = new VisualElement[81];
         private readonly Label[] _cellLabels = new Label[81];
+        private readonly Label[,] _pencilLabels = new Label[81, 10];
 
         // Çift tıklama hatasını önlemek için kullanılan zaman tutucu
         private float _lastClickTime = 0f;
@@ -40,19 +41,32 @@ namespace Ui
                 if (col == 2 || col == 5) cell.AddToClassList("cell--box-right");
                 if (row == 2 || row == 5) cell.AddToClassList("cell--box-bottom");
 
+                // --- NOT ALANI (PENCIL MARKS) OLUŞTURMA ---
+                var pencilContainer = new VisualElement();
+                pencilContainer.AddToClassList("cell__pencil-container");
+                pencilContainer.pickingMode = PickingMode.Ignore; // Tıklamayı engellemesin
+
+                for (int n = 1; n <= 9; n++)
+                {
+                    var pLabel = new Label { text = "" }; // Başlangıçta boş
+                    pLabel.AddToClassList("pencil-mark");
+                    _pencilLabels[i, n] = pLabel;
+                    pencilContainer.Add(pLabel);
+                }
+                cell.Add(pencilContainer);
+                // ------------------------------------------
+
+                // ANA NUMARA ETİKETİ
                 var label = new Label { text = "" };
                 label.AddToClassList("cell__number");
-
-                // Yazının (Label) tıklamayı engellememesi için
                 label.pickingMode = PickingMode.Ignore;
                 cell.Add(label);
 
                 int index = i;
 
-                // Dokunma başladığı an (PointerDown) tepki vermesi için ayarlandı
                 cell.RegisterCallback<PointerDownEvent>(evt =>
                 {
-                    evt.StopPropagation(); // Tıklamanın alt katmanlara sızmasını engelle
+                    evt.StopPropagation();
                     HandleCellClick(index);
                 });
 
@@ -62,6 +76,49 @@ namespace Ui
             }
         }
 
+        // Not açıp/kapatmak ve silmek için şu iki yeni metodu ekle:
+        public void TogglePencilMark(int index, int number)
+        {
+            var pLabel = _pencilLabels[index, number];
+            // Eğer o sayı zaten not alınmışsa sil, yoksa yaz
+            pLabel.text = string.IsNullOrEmpty(pLabel.text) ? number.ToString() : "";
+        }
+
+        public void ClearPencilMarks(int index)
+        {
+            for (int n = 1; n <= 9; n++)
+            {
+                if (_pencilLabels[index, n] != null)
+                    _pencilLabels[index, n].text = "";
+            }
+        }
+
+        public void ClearRelatedPencilMarks(int index, int number)
+        {
+            int selRow = index / 9, selCol = index % 9;
+            int selBox = (selRow / 3) * 3 + (selCol / 3);
+
+            for (int i = 0; i < 81; i++)
+            {
+                if (i == index) continue;
+                int r = i / 9, c = i % 9;
+                int b = (r / 3) * 3 + (c / 3);
+
+                // Aynı satır, sütun veya 3x3 kutuya denk geliyorsa
+                if (r == selRow || c == selCol || b == selBox)
+                {
+                    // İlgili hücredeki sadece girilen sayının notunu sil
+                    if (_pencilLabels[i, number] != null)
+                    {
+                        _pencilLabels[i, number].text = "";
+                    }
+                }
+            }
+        }
+        public bool IsCellEmpty(int index)
+        {
+            return string.IsNullOrEmpty(_cellLabels[index].text);
+        }
         private void HandleCellClick(int index)
         {
             // Android'deki çift tetiklenme (double-fire) bug'ını engellemek için 0.1 saniyelik koruma
@@ -132,6 +189,12 @@ namespace Ui
             {
                 _cellLabels[index].AddToClassList("cell__number--player");
                 HighlightSameNumbers(number);
+
+                // Kendi içindeki tüm notları temizle
+                ClearPencilMarks(index);
+
+                // Etrafındaki hücrelerden bu sayının notunu otomatik düş (Quality of Life)
+                ClearRelatedPencilMarks(index, number);
             }
         }
 
@@ -145,6 +208,12 @@ namespace Ui
                 _cells[index].AddToClassList("cell--given");
 
             HighlightSameNumbers(number);
+
+            // İpucu verildiği için kendi notlarını temizle
+            ClearPencilMarks(index);
+
+            // Etrafındaki hücrelerden ipucu verilen sayının notunu otomatik düş
+            ClearRelatedPencilMarks(index, number);
         }
 
         public void ClearCell(int index)

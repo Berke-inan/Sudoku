@@ -146,19 +146,25 @@
 /* ── PENCIL MARKS ──────────────────────────── */
 .cell__pencil-container {
     position: absolute;
-    width: 100%;
-    height: 100%;
+    left: 0; 
+    top: 0; 
+    right: 0; 
+    bottom: 0;
     flex-direction: row;
     flex-wrap: wrap;
-    padding: 4px;
+    padding: 2px; /* Alanı daraltmaması için padding azaltıldı */
+    align-content: flex-start; /* Satır aralarındaki boşlukları alıp yukarı yaslar */
 }
 
 .pencil-mark {
-    width: 33.33%;
-    height: 33.33%;
-    font-size: 18px; 
+    width: 33%; /* %33.33 UI Toolkit'te küsurat taşması yapabilir, %33 garantidir */
+    height: 33%;
+    font-size: 14px; /* Taşıp flex yapısını bozmaması için font küçültüldü (gerekirse 16px yapabilirsin) */
     color: rgb(130, 128, 124);
     -unity-text-align: middle-center;
+    margin: 0;
+    padding: 0;
+    overflow: hidden; /* Her ihtimale karşı dışarı taşan yazıyı gizler */
 }
 
 /* ── NUMPAD (TAM 5'E 5 BÖLÜNMESİ İÇİN AYARLANDI) ──────── */
@@ -197,8 +203,6 @@
     color: rgb(160, 155, 148);
     -unity-font-style: bold;
     -unity-text-align: middle-right;
-    /* Tıklamaları engellememesi için */
-    picking-mode: ignore; 
 }
 .numpad__btn--empty {
     background-color: rgb(235, 233, 228);

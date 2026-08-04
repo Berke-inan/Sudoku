@@ -33,6 +33,8 @@ namespace Ui
         private Button _hintButton;
         private VisualElement _difficultyMenu;
         private Button _smartClearButton;
+        private Button _notesButton;
+        private bool _isNotesModeActive = false;
 
 
 
@@ -100,10 +102,10 @@ namespace Ui
                 btn.AddToClassList("numpad__btn");
 
                 // Yeni Eklenen Kısım: Rozet (Badge) Etiketi Oluşturma
-                var badgeLabel = new Label { text = "9" }; // Başlangıçta 9 yazsın
+                var badgeLabel = new Label { text = "9" };
                 badgeLabel.AddToClassList("numpad__badge");
-                btn.Add(badgeLabel); // Etiketi butonun içine ekliyoruz
-
+                badgeLabel.pickingMode = PickingMode.Ignore; // Hata veren CSS kodu yerine buraya eklendi
+                btn.Add(badgeLabel);
                 // Referansları saklıyoruz
                 _numpadButtons[cn] = btn;
                 _remainingNumberLabels[cn] = badgeLabel;
@@ -126,6 +128,21 @@ namespace Ui
             _hintButton?.RegisterCallback<ClickEvent>(_ => OnHintOrSolveClicked());
 
             _root.Q<Button>("BtnUndo")?.RegisterCallback<ClickEvent>(_ => OnUndoClicked());
+            _notesButton = _root.Q<Button>("BtnNotes");
+            _notesButton?.RegisterCallback<ClickEvent>(_ => ToggleNotesMode());
+        }
+        private void ToggleNotesMode()
+        {
+            _isNotesModeActive = !_isNotesModeActive;
+            if (_notesButton != null)
+            {
+                _notesButton.text = _isNotesModeActive ? "NOTES: ON" : "NOTES: OFF";
+                // Aktifken butonun rengini değiştirebilirsin
+                if (_isNotesModeActive)
+                    _notesButton.AddToClassList("ctrl-btn--primary");
+                else
+                    _notesButton.RemoveFromClassList("ctrl-btn--primary");
+            }
         }
 
         public void UpdateSmartClearUI(int clearsLeft)
@@ -188,10 +205,28 @@ namespace Ui
 
             if (_boardUI.IsCellGiven(selectedIndex)) return;
 
+            // EĞER NOT MODU AKTİFSE:
+            if (_isNotesModeActive)
+            {
+                if (number == 0) // Silme tuşuna basıldıysa tüm notları temizle
+                {
+                    _boardUI.ClearPencilMarks(selectedIndex);
+                }
+                else // Numpad'den bir sayıya basıldıysa o notu aç/kapat
+                {
+                    _boardUI.TogglePencilMark(selectedIndex, number);
+                }
+                return; // İşlem bitti, asıl sayı yazma kısmına geçme
+            }
+
+            // NOT MODU AKTİF DEĞİLSE NORMAL ÇALIŞMA (Eski kodun aynısı)
             if (number == 0)
             {
-                if (_boardUI.IsCellError(selectedIndex))
+                if (_boardUI.IsCellError(selectedIndex) || !_boardUI.IsCellEmpty(selectedIndex))
+                {
                     _boardUI.ClearCell(selectedIndex);
+                    // Opsiyonel: GameManager'da undo için silme komutu eklenebilir
+                }
                 return;
             }
 
@@ -219,13 +254,6 @@ namespace Ui
             {
                 gameManager.GiveHint();
             }
-            else
-            {
-                _dialogUI.ShowMessage("SOLVE PUZZLE", "Are you sure you want to auto-solve the puzzle?", "YES", () =>
-                {
-                    gameManager.SolvePuzzle();
-                }, "NO", null);
-            }
         }
 
         private void TogglePause()
@@ -238,7 +266,15 @@ namespace Ui
         {
             _isPaused = true;
             _timerRunning = false;
-            _dialogUI.ShowMessage("PAUSED", null, "RESUME", ResumeGame, "RESTART", StartNewGame);
+
+            // "StartNewGame" yerine "RestartCurrentGame" çağırılacak
+            _dialogUI.ShowMessage("PAUSED", null, "RESUME", ResumeGame, "RESTART", RestartCurrentGame);
+        }
+        private void RestartCurrentGame()
+        {
+            ClearGameState();
+            gameManager.RestartCurrentPuzzle();
+            _dialogUI.CloseDialog(); // Menüyü kapatmayı unutmayalım
         }
 
         private void ResumeGame()
@@ -246,6 +282,16 @@ namespace Ui
             _isPaused = false;
             _timerRunning = true;
             _dialogUI.CloseDialog();
+        }
+
+        public void ShowAutoSolveOfferDialog()
+        {
+            _dialogUI.ShowMessage(
+                "AUTO FINISH",
+                "Only a few empty cells left! Do you want to auto-finish the puzzle?",
+                "YES", () => gameManager.SolvePuzzle(),
+                "NO", null
+            );
         }
 
         private void StartNewGame()
@@ -285,9 +331,13 @@ namespace Ui
         {
             _remainingHints = hintsLeft;
             if (_hintButton != null)
-                _hintButton.text = hintsLeft > 0 ? $"HINT ({hintsLeft})" : "SOLVE";
-        }
+            {
+                _hintButton.text = $"HINT ({hintsLeft})";
 
+                // Opsiyonel: Hak bittiyse butonu tamamen tıklanamaz yapabilirsin
+                _hintButton.SetEnabled(hintsLeft > 0);
+            }
+        }
         public void SetPlayerCell(int index, int number, bool isError) => _boardUI.SetPlayerCell(index, number, isError);
         public void SetHintCell(int row, int col, int number) => _boardUI.SetHintCell((row * 9) + col, number);
 
