@@ -83,6 +83,58 @@ namespace Sudoku.Tests
         }
 
         [Test]
+        public void Badges_UnlockOnceWhenConditionsAreMet()
+        {
+            GameStats.RecordWin(Difficulty.Easy, 500, 1000);
+            CollectionAssert.AreEqual(new[] { "FIRST STEP" }, GameStats.AwardBadges(Difficulty.Easy, 180, 1, 1));
+            CollectionAssert.AreEqual(new[] { "SPEEDSTER", "FLAWLESS", "SELF MADE" },
+                GameStats.AwardBadges(Difficulty.Easy, 179, 0, 0));
+            CollectionAssert.IsEmpty(GameStats.AwardBadges(Difficulty.Easy, 100, 0, 0));
+        }
+
+        [Test]
+        public void Badges_HardAllDifficultiesAndWinCounts()
+        {
+            for (int i = 0; i < 8; i++) GameStats.RecordWin(Difficulty.Easy, 500, 1);
+            GameStats.RecordWin(Difficulty.Medium, 500, 1);
+            CollectionAssert.DoesNotContain(GameStats.AwardBadges(Difficulty.Medium, 500, 1, 1), "VETERAN");
+
+            GameStats.RecordWin(Difficulty.Hard, 500, 1);
+            CollectionAssert.IsSupersetOf(GameStats.AwardBadges(Difficulty.Hard, 500, 0, 0),
+                new[] { "HARD BOILED", "UNTOUCHABLE", "ALL-ROUNDER", "VETERAN" });
+
+            for (int i = 0; i < 90; i++) GameStats.RecordWin(Difficulty.Easy, 500, 1);
+            CollectionAssert.Contains(GameStats.AwardBadges(Difficulty.Easy, 500, 1, 1), "CENTURION");
+        }
+
+        [Test]
+        public void Win_ShowsNewBadgesInTheDialog()
+        {
+            rig.Gm.StartNewGame(Difficulty.Easy);
+            rig.Gm.SolvePuzzle();
+
+            StringAssert.Contains("FIRST STEP", rig.Root.Q<Label>(className: "dialog-message").text);
+        }
+
+        [Test]
+        public void BadgesButton_OpensTheBadgeListAndItStaysOpen()
+        {
+            GameStats.RecordWin(Difficulty.Easy, 500, 1);
+            GameStats.AwardBadges(Difficulty.Easy, 500, 1, 1);
+            Call(rig.Ui, "ShowStats");
+
+            var button = rig.Root.Q<Button>(className: "dialog-btn--no");
+            ((System.Action)typeof(Clickable)
+                .GetField("clicked", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)
+                .GetValue(button.clickable))();
+
+            Assert.AreEqual("BADGES", rig.DialogTitle());
+            var rows = rig.Root.Query<Label>(className: "badge").ToList();
+            Assert.AreEqual(GameStats.Badges.Length, rows.Count);
+            Assert.AreEqual(rows.Count - 1, rig.Root.Query<Label>(className: "badge--locked").ToList().Count);
+        }
+
+        [Test]
         public void StatsDialog_ShowsTheNumbers()
         {
             GameStats.RecordStart(Difficulty.Easy);

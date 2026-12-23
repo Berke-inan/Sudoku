@@ -428,6 +428,9 @@
 }
 .settings-btn__line--short { width: 30px; }
 
+.badge { font-size: 28px; color: rgb(40, 38, 35); -unity-font-style: bold; margin-bottom: 18px; -unity-text-align: middle-center; }
+.badge--locked { color: rgb(112, 109, 104); -unity-font-style: normal; }
+
 /* İstatistik düğmesi: ayarlar düğmesinin sağ üstteki eşi, çubuk grafik simgesi */
 .stats-btn {
     left: auto;

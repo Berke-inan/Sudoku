@@ -192,7 +192,26 @@ namespace Ui
                 text.Append($"{((Difficulty)i).ToString().ToUpperInvariant()}\nPlayed {s.played}  •  Won {rate}%\nBest {best}  •  Score {s.bestScore}\n\n");
             }
 
-            _dialogUI.ShowMessage("STATISTICS", text.ToString().TrimEnd(), "CLOSE", null);
+            _dialogUI.ShowMessage("STATISTICS", text.ToString().TrimEnd(), "CLOSE", null, "BADGES", ShowBadges);
+        }
+
+        private void ShowBadges()
+        {
+            int owned = GameStats.Load().badges;
+            var body = new VisualElement();
+
+            for (int i = 0; i < GameStats.Badges.Length; i++)
+            {
+                var (name, description) = GameStats.Badges[i];
+                bool has = (owned & (1 << i)) != 0;
+                // Durum yalnızca renkle değil yazıyla da belli olsun
+                var row = new Label($"{(has ? "✓ " : "")}{name}\n{description}");
+                row.AddToClassList("badge");
+                if (!has) row.AddToClassList("badge--locked");
+                body.Add(row);
+            }
+
+            _dialogUI.ShowMessage("BADGES", null, "CLOSE", null, body: body);
         }
 
         public void ShowContinueDialog(System.Action onContinue, System.Action onNewGame)
@@ -422,15 +441,16 @@ namespace Ui
             _dialogUI.ShowMessage("GAME OVER", "You've used all 3 lives. Try again!", "START NEW GAME", StartNewGame);
         }
 
-        public void ShowWinDialog(int score, bool newBest)
+        public void ShowWinDialog(int score, bool newBest, System.Collections.Generic.List<string> newBadges)
         {
             _timerRunning = false;
             Sfx.Win();
             _boardUI.PlayWinWave();
+            string badgeText = newBadges.Count > 0 ? $"\n\nNew badges:\n{string.Join("\n", newBadges)}" : "";
 
             void ShowDialog() => _dialogUI.ShowMessage(
                 "CONGRATULATIONS!",
-                $"Score: {score}{(newBest ? "  (NEW BEST!)" : "")}\nCompletion Time: {FormatTime(_elapsedSeconds)}",
+                $"Score: {score}{(newBest ? "  (NEW BEST!)" : "")}\nCompletion Time: {FormatTime(_elapsedSeconds)}{badgeText}",
                 "PLAY AGAIN", StartNewGame
             );
 

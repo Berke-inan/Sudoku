@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using Ui;
 using UnityEngine;
@@ -16,12 +17,27 @@ namespace gameManagement
     public class StatsData
     {
         public DifficultyStats[] byDifficulty = { new DifficultyStats(), new DifficultyStats(), new DifficultyStats() };
+        public int badges; // bit n = GameStats.Badges[n] kazanıldı
     }
 
     // Puan hesabı ve yerel istatistik
     public static class GameStats
     {
         const int PointsPerSecond = 2, HintPenalty = 100, MistakePenalty = 50;
+
+        // Sıra kayıttaki bit numarasıdır: yeni rozet yalnızca sona eklenir
+        public static readonly (string name, string description)[] Badges =
+        {
+            ("FIRST STEP", "Solve your first puzzle"),
+            ("SPEEDSTER", "Solve in under 3 minutes"),
+            ("FLAWLESS", "Solve with no mistakes"),
+            ("SELF MADE", "Solve without hints"),
+            ("HARD BOILED", "Solve a Hard puzzle"),
+            ("UNTOUCHABLE", "Hard, no mistakes, no hints"),
+            ("ALL-ROUNDER", "Win on every difficulty"),
+            ("VETERAN", "Win 10 puzzles"),
+            ("CENTURION", "Win 100 puzzles"),
+        };
 
         // Testler kendi dosyasını kullanabilsin diye değiştirilebilir; null = varsayılan yol
         public static string FilePath;
@@ -73,6 +89,44 @@ namespace gameManagement
 
             Save(data);
             return newBest;
+        }
+
+        // RecordWin'den sonra çağrılır; yalnızca bu kazanmayla yeni açılan rozetlerin adlarını döndürür
+        public static List<string> AwardBadges(Difficulty difficulty, float seconds, int mistakes, int hintsUsed)
+        {
+            var data = Load();
+            int wins = 0;
+            bool everyLevel = true;
+            foreach (var s in data.byDifficulty)
+            {
+                wins += s.won;
+                everyLevel &= s.won > 0;
+            }
+
+            bool hard = difficulty == Difficulty.Hard;
+            bool[] earned =
+            {
+                wins >= 1,
+                seconds < 180f,
+                mistakes == 0,
+                hintsUsed == 0,
+                hard,
+                hard && mistakes == 0 && hintsUsed == 0,
+                everyLevel,
+                wins >= 10,
+                wins >= 100,
+            };
+
+            var unlocked = new List<string>();
+            for (int i = 0; i < Badges.Length; i++)
+            {
+                if (!earned[i] || (data.badges & (1 << i)) != 0) continue;
+                data.badges |= 1 << i;
+                unlocked.Add(Badges[i].name);
+            }
+
+            if (unlocked.Count > 0) Save(data);
+            return unlocked;
         }
 
         static void Save(StatsData data)
