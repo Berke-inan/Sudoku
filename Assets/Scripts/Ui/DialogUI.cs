@@ -49,10 +49,14 @@ namespace Ui
             btnRow.AddToClassList("dialog-button-row");
 
           
-            var btnPrimary = new Button(() => { Sfx.Menu(); CloseDialog(); onPrimaryClick?.Invoke(); }) { text = primaryBtnText };
-            btnPrimary.AddToClassList("dialog-btn");
-            btnPrimary.AddToClassList("dialog-btn--primary");
-            btnRow.Add(btnPrimary);
+            // primaryBtnText null ise düğme yok: seçim body içindeki düğmelerle yapılır
+            if (!string.IsNullOrEmpty(primaryBtnText))
+            {
+                var btnPrimary = new Button(() => { Sfx.Menu(); CloseDialog(); onPrimaryClick?.Invoke(); }) { text = primaryBtnText };
+                btnPrimary.AddToClassList("dialog-btn");
+                btnPrimary.AddToClassList("dialog-btn--primary");
+                btnRow.Add(btnPrimary);
+            }
 
             // İkinci Buton (varsa)
             if (!string.IsNullOrEmpty(secondaryBtnText))

@@ -216,8 +216,8 @@ namespace Sudoku.Tests
             .GetField("clicked", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)
             .GetValue(button.clickable))();
 
-        // Gün 981: günlük görevler 0 (1 bulmaca), 2 (hatasız), 4 (20 not). Havuz büyürse bu günü yeniden seç
-        static void UseQuestDay() => GameStats.Today = () => 981;
+        // Gün 1010: günlük görevler 0 (1 bulmaca), 2 (hatasız), 4 (20 not). Havuz büyürse bu günü yeniden seç
+        static void UseQuestDay() => GameStats.Today = () => 1010;
 
         [Test]
         public void Quests_ThreeDifferentOnesPerDayAndTheyRotate()
@@ -241,11 +241,11 @@ namespace Sudoku.Tests
             CollectionAssert.IsEmpty(GameStats.RecordQuestWin(Difficulty.Easy, 500, 0, 1));
             Assert.AreEqual(1500, GameStats.Load().points);
 
-            GameStats.Today = () => 1000;
+            GameStats.Today = () => 1020;
             CollectionAssert.AreEqual(new[] { 0, 0, 0 }, GameStats.LoadForToday().questProgress);
 
-            GameStats.Today = () => 980;
-            Assert.AreEqual(981, GameStats.LoadForToday().questDay, "saat geri alınınca görevler yenilenmez");
+            GameStats.Today = () => 1009;
+            Assert.AreEqual(1010, GameStats.LoadForToday().questDay, "saat geri alınınca görevler yenilenmez");
         }
 
         [Test]
@@ -288,7 +288,7 @@ namespace Sudoku.Tests
             StringAssert.Contains("Solve a puzzle", rig.Root.Q<Label>(className: "dialog-message").text);
         }
 
-        // Gün 981 → hafta 140: haftalık görevler 0 (10 bulmaca), 2 (5 hatasız), 4 (5 ipucusuz)
+        // Gün 1010 → hafta 144: haftalık görevler 0 (10 bulmaca), 2 (5 hatasız), 4 (5 ipucusuz)
         [Test]
         public void Weekly_PaysOnceAndResetsOnMonday()
         {
@@ -299,9 +299,9 @@ namespace Sudoku.Tests
             CollectionAssert.IsEmpty(GameStats.RecordQuestWin(Difficulty.Easy, 700, 1, 1));
             Assert.AreEqual(500 + 3000, GameStats.Load().points);
 
-            GameStats.Today = () => 984; // aynı hafta (pazar)
+            GameStats.Today = () => 1012; // aynı hafta (pazar)
             Assert.AreEqual(10, GameStats.LoadForToday().weeklyProgress[0]);
-            GameStats.Today = () => 985; // pazartesi
+            GameStats.Today = () => 1013; // pazartesi
             Assert.AreEqual(0, GameStats.LoadForToday().weeklyProgress[0]);
         }
 

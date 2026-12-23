@@ -30,6 +30,11 @@ namespace gameManagement
         private Difficulty currentDifficulty = Difficulty.Medium;
         public bool Blitz; // sonraki yeni oyunun modu; devam edilen oyunda kayıttan gelir
         public bool Fog;   // Savaş Sisi, Blitz ile birlikte seçilemez
+        public bool Dungeon; // koşu; diğer modlarla birlikte seçilemez
+        public static readonly Difficulty[] Floors = { Difficulty.Easy, Difficulty.Easy, Difficulty.Medium, Difficulty.Medium, Difficulty.Hard };
+        public const int MaxHp = 5;
+        private int _floor, _hp, _shields, _startHints;
+        private bool _rewardPending;
         private static readonly float[] BlitzSeconds = { 300f, 420f, 600f };
         private const float BlitzBonus = 3f, BlitzPenalty = 10f;
         private bool _finished = false;
@@ -41,7 +46,7 @@ namespace gameManagement
         void Start()
         {
             uiBuilder.OnNumberEntered += CheckPlayerInput;
-            uiBuilder.OnDifficultyChangedEvent += StartNewGame;
+            uiBuilder.OnDifficultyChangedEvent += d => { Dungeon = false; StartNewGame(d); };
             uiBuilder.OnTimeUp += HandleTimeUp;
 
             if (GameSave.TryLoad(out SaveData saved))
@@ -62,13 +67,43 @@ namespace gameManagement
         void OnApplicationPause(bool paused) { if (paused) SaveGame(); }
         void OnApplicationQuit() => SaveGame();
 
+        public void StartDungeon()
+        {
+            Dungeon = true;
+            Blitz = Fog = false;
+            _floor = 0;
+            _hp = MaxHp;
+            _shields = 0;
+            remainingHint = 0; // zindanda ipucu yalnızca parşömenle
+            StartNewGame(Floors[0]);
+        }
+
+        // Bölüm sonu eşyası: 0 İksir, 1 Parşömen, 2 Kalkan; sonra bir sonraki bölüm açılır
+        public void ChooseReward(int item)
+        {
+            if (!_rewardPending) return;
+            _rewardPending = false;
+
+            if (item == 0) _hp = Mathf.Min(MaxHp, _hp + 2);
+            else if (item == 1) remainingHint++;
+            else _shields++;
+
+            _floor++;
+            StartNewGame(Floors[_floor]);
+        }
+
+        private void RefreshDungeonUI() =>
+            uiBuilder.SetDungeonStatus($"FLOOR {_floor + 1}/{Floors.Length}  •  HP {_hp}/{MaxHp}  •  SHIELD {_shields}");
+
         public void StartNewGame(Difficulty difficulty)
         {
             currentDifficulty = difficulty;
             _finished = false;
             _counted = false;
             mistakes = 0;
-            remainingHint = Blitz ? 0 : HintLimit; // Blitz'te ipucu yok
+            if (!Dungeon) remainingHint = Blitz ? 0 : HintLimit; // Blitz'te ipucu yok, zindanda hak taşınır
+            _startHints = remainingHint;
+            _rewardPending = false;
             _autoSolveOffered = false;
 
             uiBuilder.UpdateMistakeCountUI(0);
@@ -87,6 +122,11 @@ namespace gameManagement
             uiBuilder.LoadMatrixToUI(puzzleMatris);
             uiBuilder.SetBlitzBudget(Blitz ? BlitzSeconds[(int)difficulty] : 0f);
             boardUI.SetFog(Fog);
+            if (Dungeon)
+            {
+                uiBuilder.SetDifficultyUI(difficulty);
+                RefreshDungeonUI();
+            }
             SaveGame();
         }
 
@@ -518,13 +558,19 @@ namespace gameManagement
                 CountAsPlayed();
 
                 float seconds = uiBuilder.ElapsedSeconds;
-                int hintsUsed = Blitz ? 0 : HintLimit - remainingHint;
+                int hintsUsed = Blitz ? 0 : (Dungeon ? _startHints : HintLimit) - remainingHint;
+                int dungeon = !Dungeon ? 0 : _floor == Floors.Length - 1 ? GameStats.RunCompleted : GameStats.FloorCleared;
                 float timeLeft = Blitz ? uiBuilder.TimeLeft : 0f;
                 int score = GameStats.Score(currentDifficulty, seconds, mistakes, hintsUsed);
                 bool newBest = GameStats.RecordWin(currentDifficulty, seconds, score, mistakes, hintsUsed);
-                var quests = GameStats.RecordQuestWin(currentDifficulty, seconds, mistakes, hintsUsed, Blitz, Fog);
-                var badges = GameStats.AwardBadges(currentDifficulty, seconds, mistakes, hintsUsed, Blitz, timeLeft, Fog);
-                uiBuilder.ShowWinDialog(score, newBest, badges, quests);
+                var quests = GameStats.RecordQuestWin(currentDifficulty, seconds, mistakes, hintsUsed, Blitz, Fog, dungeon);
+                var badges = GameStats.AwardBadges(currentDifficulty, seconds, mistakes, hintsUsed, Blitz, timeLeft, Fog, dungeon);
+                if (dungeon == GameStats.FloorCleared)
+                {
+                    _rewardPending = true;
+                    uiBuilder.ShowFloorClearedDialog(_floor + 1, score, badges, quests, ChooseReward);
+                }
+                else uiBuilder.ShowWinDialog(score, newBest, badges, quests);
                 return;
             }
 
@@ -547,7 +593,7 @@ namespace gameManagement
         public void Undo()
         {
             // Blitz'te geri alıp tekrar girerek süre biriktirilemesin
-            if (Blitz || moveHistory.Count == 0) return;
+            if (Blitz || Dungeon || moveHistory.Count == 0) return;
 
             Sfx.Undo();
             ICommand lastCommand = moveHistory.Pop();
@@ -562,7 +608,7 @@ namespace gameManagement
             if (puzzleMatris == null) return;
 
             // Biten (kazanılan ya da kaybedilen) oyun kayıtta kalmaz
-            if (_finished || CountEmptyCells() == 0)
+            if (!_rewardPending && (_finished || CountEmptyCells() == 0))
             {
                 GameSave.Delete();
                 return;
@@ -596,7 +642,13 @@ namespace gameManagement
                 autoSolveOffered = _autoSolveOffered,
                 counted = _counted,
                 blitzBudget = uiBuilder.BlitzBudget,
-                fog = Fog
+                fog = Fog,
+                dungeon = Dungeon,
+                rewardPending = _rewardPending,
+                floor = _floor,
+                hp = _hp,
+                shields = _shields,
+                startHints = _startHints
             };
 
             for (int i = 0; i < 81; i++)
@@ -656,6 +708,20 @@ namespace gameManagement
             uiBuilder.UpdateMistakeCountUI(mistakes);
             uiBuilder.UpdateHintUI(remainingHint);
             uiBuilder.UpdateRemainingNumbersUI(remainingNumber);
+
+            Dungeon = data.dungeon;
+            _floor = data.floor;
+            _hp = data.hp;
+            _shields = data.shields;
+            _startHints = data.startHints;
+            _rewardPending = data.rewardPending;
+            uiBuilder.SetDungeonStatus(null);
+            if (Dungeon) RefreshDungeonUI();
+            if (_rewardPending)
+            {
+                _finished = true;
+                uiBuilder.ShowFloorClearedDialog(_floor + 1, 0, new List<string>(), new List<string>(), ChooseReward);
+            }
         }
 
         private int[] CountRemaining(int[,] puzzle)
@@ -718,6 +784,19 @@ namespace gameManagement
                     _manager.uiBuilder.AddBlitzTime(-BlitzPenalty);
                     _manager.uiBuilder.SetPlayerCell(_index, _number, true);
                     _manager.uiBuilder.UpdateMistakeCountUI(_manager.mistakes);
+
+                    if (_manager.Dungeon)
+                    {
+                        if (_manager._shields > 0) _manager._shields--;
+                        else _manager._hp--;
+                        _manager.RefreshDungeonUI();
+                        if (_manager._hp <= 0)
+                        {
+                            _manager._finished = true;
+                            _manager.uiBuilder.ShowDungeonFailedDialog(_manager._floor + 1);
+                        }
+                        return;
+                    }
 
                     if (!_manager.Blitz && GameSettings.StrikeRuleEnabled && _manager.mistakes >= 3)
                     {

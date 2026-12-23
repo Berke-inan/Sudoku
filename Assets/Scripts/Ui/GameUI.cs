@@ -52,6 +52,14 @@ namespace Ui
 
         private float _blitzBudget = 0f; // 0 = klasik mod
         public float BlitzBudget => _blitzBudget;
+        private string _dungeonStatus; // null = zindan değil
+
+        public void SetDungeonStatus(string status)
+        {
+            _dungeonStatus = status;
+            _root?.Q<Button>("BtnUndo")?.SetEnabled(status == null && _blitzBudget <= 0f);
+            UpdateMistakeCountUI(_mistakeCount);
+        }
         public float TimeLeft => _blitzBudget - _elapsedSeconds;
 
         private void Awake()
@@ -353,6 +361,7 @@ namespace Ui
             var modes = new VisualElement();
             modes.Add(ModeButton("BtnBlitz", "BLITZ", () => StartNewGame(true)));
             modes.Add(ModeButton("BtnFog", "FOG OF WAR", () => StartNewGame(false, true)));
+            modes.Add(ModeButton("BtnDungeon", "DUNGEON", () => { ClearGameState(); gameManager.StartDungeon(); }));
 
             _dialogUI.ShowMessage(
                 "NEW GAME",
@@ -477,7 +486,7 @@ namespace Ui
         }
         private void RestartCurrentGame()
         {
-            if (_blitzBudget > 0f)
+            if (_blitzBudget > 0f || _dungeonStatus != null)
             {
                 _dialogUI.CloseDialog();
                 StartNewGame();
@@ -510,13 +519,15 @@ namespace Ui
         {
             gameManager.Blitz = blitz;
             gameManager.Fog = fog;
+            gameManager.Dungeon = false;
             StartNewGame();
         }
 
         private void StartNewGame()
         {
             ClearGameState();
-            gameManager.StartNewGame(_currentDifficulty);
+            if (gameManager.Dungeon) gameManager.StartDungeon();
+            else gameManager.StartNewGame(_currentDifficulty);
         }
 
         public void LoadMatrixToUI(int[,] matrix)
@@ -532,6 +543,7 @@ namespace Ui
         {
             _isPaused = false;
             _blitzBudget = 0f;
+            _dungeonStatus = null;
 
             _boardUI.ClearAllCells();
             _elapsedSeconds = 0f;
@@ -545,7 +557,7 @@ namespace Ui
         {
             _mistakeCount = count;
             if (_mistakesLabel != null)
-                _mistakesLabel.text = GameSettings.StrikeRuleEnabled && _blitzBudget <= 0f ? $"✕ {count} / 3  MISTAKES" : $"✕ {count}  MISTAKES";
+                _mistakesLabel.text = _dungeonStatus ?? (GameSettings.StrikeRuleEnabled && _blitzBudget <= 0f ? $"✕ {count} / 3  MISTAKES" : $"✕ {count}  MISTAKES");
         }
 
         public void UpdateHintUI(int hintsLeft)
@@ -567,14 +579,50 @@ namespace Ui
             _dialogUI.ShowMessage("GAME OVER", "You've used all 3 lives. Try again!", "START NEW GAME", StartNewGame);
         }
 
+        public void ShowDungeonFailedDialog(int floor)
+        {
+            _dialogUI.ShowMessage("DUNGEON FAILED", $"You ran out of HP on floor {floor}.", "NEW RUN", StartNewGame);
+        }
+
+        public void ShowFloorClearedDialog(int floor, int score, System.Collections.Generic.List<string> newBadges,
+            System.Collections.Generic.List<string> doneQuests, System.Action<int> choose)
+        {
+            _timerRunning = false;
+            Sfx.Win();
+            _boardUI.PlayWinWave();
+
+            void ShowDialog()
+            {
+                var items = new VisualElement();
+                string[] names = { "POTION  (+2 HP)", "SCROLL  (1 HINT)", "SHIELD  (1 FREE MISTAKE)" };
+                for (int i = 0; i < names.Length; i++)
+                {
+                    int item = i;
+                    items.Add(ModeButton($"BtnItem{i}", names[i], () => choose(item)));
+                }
+
+                string scoreText = score > 0 ? $"Score: {score}\n" : "";
+                _dialogUI.ShowMessage($"FLOOR {floor} CLEARED", $"{scoreText}Choose one item.{RewardText(newBadges, doneQuests)}", null, null, body: items);
+            }
+
+            if (_root?.panel != null) _root.schedule.Execute(ShowDialog).StartingIn(1100);
+            else ShowDialog();
+        }
+
+        private static string RewardText(System.Collections.Generic.List<string> newBadges, System.Collections.Generic.List<string> doneQuests)
+        {
+            string text = doneQuests.Count > 0 ? $"\n\nQuests done:\n{string.Join("\n", doneQuests)}" : "";
+            if (newBadges.Count > 0) text += $"\n\nNew badges:\n{string.Join("\n", newBadges)}";
+            return text;
+        }
+
         public void ShowWinDialog(int score, bool newBest, System.Collections.Generic.List<string> newBadges, System.Collections.Generic.List<string> doneQuests)
         {
             _timerRunning = false;
             Sfx.Win();
             _boardUI.SetFog(false);
             _boardUI.PlayWinWave();
-            string badgeText = newBadges.Count > 0 ? $"\n\nNew badges:\n{string.Join("\n", newBadges)}" : "";
-            if (doneQuests.Count > 0) badgeText = $"\n\nQuests done:\n{string.Join("\n", doneQuests)}" + badgeText;
+            string badgeText = RewardText(newBadges, doneQuests);
 
             void ShowDialog() => _dialogUI.ShowMessage(
                 "CONGRATULATIONS!",

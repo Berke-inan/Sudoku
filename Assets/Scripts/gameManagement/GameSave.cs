@@ -18,6 +18,8 @@ namespace gameManagement
         public bool autoSolveOffered;
         public bool counted;
         public bool fog;
+        public bool dungeon, rewardPending; // rewardPending: bölüm bitti, eşya seçilmedi
+        public int floor, hp, shields, startHints;
         public float blitzBudget; // 0 = klasik; Blitz'te toplam süre hakkı
     }
 
