@@ -178,11 +178,15 @@ namespace Ui
             _dialogUI.ShowMessage("SETTINGS", null, "CLOSE", null, body: body);
         }
 
+        private static string Days(int count) => count == 1 ? "1 day" : $"{count} days";
+
         private void ShowStats()
         {
             Sfx.Menu();
-            var stats = GameStats.Load().byDifficulty;
+            var data = GameStats.Load();
+            var stats = data.byDifficulty;
             var text = new System.Text.StringBuilder();
+            text.Append($"Streak {Days(GameStats.CurrentStreak(data))}\nPoints {data.points}  •  Freezes {data.freezes}/{GameStats.MaxFreezes}\n\n");
 
             for (int i = 0; i < stats.Length; i++)
             {
@@ -192,13 +196,51 @@ namespace Ui
                 text.Append($"{((Difficulty)i).ToString().ToUpperInvariant()}\nPlayed {s.played}  •  Won {rate}%\nBest {best}  •  Score {s.bestScore}\n\n");
             }
 
-            _dialogUI.ShowMessage("STATISTICS", text.ToString().TrimEnd(), "CLOSE", null, "BADGES", ShowBadges);
+            var buy = new Button(() =>
+            {
+                if (GameStats.TryBuyFreeze()) ShowStats();
+            }) { name = "BtnBuyFreeze", text = $"BUY STREAK FREEZE ({GameStats.FreezePrice})" };
+            buy.AddToClassList("dialog-btn");
+            buy.AddToClassList("freeze-btn");
+            buy.SetEnabled(data.freezes < GameStats.MaxFreezes && data.points >= GameStats.FreezePrice);
+
+            var quests = new Button(ShowQuests) { text = "DAILY QUESTS" };
+            quests.AddToClassList("dialog-btn");
+            quests.AddToClassList("freeze-btn");
+            quests.AddToClassList("quests-btn");
+
+            var body = new VisualElement();
+            body.Add(quests);
+            body.Add(buy);
+
+            _dialogUI.ShowMessage("STATISTICS", text.ToString().TrimEnd(), "CLOSE", null, "BADGES", ShowBadges, body);
+        }
+
+        private void ShowQuests()
+        {
+            Sfx.Menu();
+            var data = GameStats.LoadForToday();
+            var today = GameStats.TodaysQuests();
+            var body = new VisualElement();
+
+            for (int i = 0; i < today.Length; i++)
+            {
+                var (name, target, reward) = GameStats.Quests[today[i]];
+                bool done = data.questProgress[i] >= target;
+                var row = new Label($"{(done ? "✓ " : "")}{name}\n{data.questProgress[i]}/{target}  •  +{reward} points");
+                row.AddToClassList("badge");
+                if (!done) row.AddToClassList("badge--locked");
+                body.Add(row);
+            }
+
+            _dialogUI.ShowMessage("DAILY QUESTS", null, "CLOSE", null, body: body);
         }
 
         private void ShowBadges()
         {
             int owned = GameStats.Load().badges;
-            var body = new VisualElement();
+            var body = new ScrollView();
+            body.AddToClassList("badge-list");
 
             for (int i = 0; i < GameStats.Badges.Length; i++)
             {
@@ -307,6 +349,7 @@ namespace Ui
                 else // Numpad'den bir sayıya basıldıysa o notu aç/kapat
                 {
                     _boardUI.TogglePencilMark(selectedIndex, number);
+                    if ((_boardUI.GetNotesMask(selectedIndex) & (1 << number)) != 0) GameStats.RecordNote();
                 }
                 return; // İşlem bitti, asıl sayı yazma kısmına geçme
             }
@@ -441,16 +484,17 @@ namespace Ui
             _dialogUI.ShowMessage("GAME OVER", "You've used all 3 lives. Try again!", "START NEW GAME", StartNewGame);
         }
 
-        public void ShowWinDialog(int score, bool newBest, System.Collections.Generic.List<string> newBadges)
+        public void ShowWinDialog(int score, bool newBest, System.Collections.Generic.List<string> newBadges, System.Collections.Generic.List<string> doneQuests)
         {
             _timerRunning = false;
             Sfx.Win();
             _boardUI.PlayWinWave();
             string badgeText = newBadges.Count > 0 ? $"\n\nNew badges:\n{string.Join("\n", newBadges)}" : "";
+            if (doneQuests.Count > 0) badgeText = $"\n\nQuests done:\n{string.Join("\n", doneQuests)}" + badgeText;
 
             void ShowDialog() => _dialogUI.ShowMessage(
                 "CONGRATULATIONS!",
-                $"Score: {score}{(newBest ? "  (NEW BEST!)" : "")}\nCompletion Time: {FormatTime(_elapsedSeconds)}{badgeText}",
+                $"Score: {score}{(newBest ? "  (NEW BEST!)" : "")}\nCompletion Time: {FormatTime(_elapsedSeconds)}\nStreak: {Days(GameStats.Load().streak)}{badgeText}",
                 "PLAY AGAIN", StartNewGame
             );
 

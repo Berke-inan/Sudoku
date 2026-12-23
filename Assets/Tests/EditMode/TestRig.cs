@@ -40,6 +40,7 @@ namespace Sudoku.Tests
                 GameSettings.TimerVisible = true;
                 GameSave.FilePath = TestSavePath;
                 GameStats.FilePath = TestStatsPath;
+                GameStats.Today = () => 1000; // testler gerçek tarihe bağlı olmasın
             }
             if (deleteExistingSave) GameSave.Delete();
             if (_live == 1) System.IO.File.Delete(TestStatsPath);
@@ -77,6 +78,7 @@ namespace Sudoku.Tests
                 GameSave.FilePath = null;
                 System.IO.File.Delete(TestStatsPath);
                 GameStats.FilePath = null;
+                GameStats.Today = GameStats.DefaultToday;
                 GameSettings.StrikeRuleEnabled = _prevStrike;
                 GameSettings.TimerVisible = _prevTimer;
                 GameSettings.SoundEnabled = _prevSound;

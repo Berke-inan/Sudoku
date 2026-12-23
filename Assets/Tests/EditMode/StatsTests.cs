@@ -124,14 +124,179 @@ namespace Sudoku.Tests
             Call(rig.Ui, "ShowStats");
 
             var button = rig.Root.Q<Button>(className: "dialog-btn--no");
-            ((System.Action)typeof(Clickable)
-                .GetField("clicked", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)
-                .GetValue(button.clickable))();
+            Click(button);
 
             Assert.AreEqual("BADGES", rig.DialogTitle());
             var rows = rig.Root.Query<Label>(className: "badge").ToList();
             Assert.AreEqual(GameStats.Badges.Length, rows.Count);
             Assert.AreEqual(rows.Count - 1, rig.Root.Query<Label>(className: "badge--locked").ToList().Count);
+        }
+
+        static void WinOn(int day, int score = 1)
+        {
+            GameStats.Today = () => day;
+            GameStats.RecordWin(Difficulty.Easy, 500, score);
+        }
+
+        static int Streak => GameStats.CurrentStreak(GameStats.Load());
+
+        [Test]
+        public void Streak_GrowsOncePerDayAndBreaksAfterAMissedDay()
+        {
+            WinOn(10); WinOn(10);
+            Assert.AreEqual(1, Streak);
+            WinOn(11);
+            Assert.AreEqual(2, Streak);
+            WinOn(5);
+            Assert.AreEqual(2, Streak, "saat geri alınınca seri değişmez");
+
+            GameStats.Today = () => 12;
+            Assert.AreEqual(2, Streak, "bugün henüz oynanmadı, seri sürüyor");
+            GameStats.Today = () => 13;
+            Assert.AreEqual(0, Streak);
+            WinOn(13);
+            Assert.AreEqual(1, Streak);
+        }
+
+        [Test]
+        public void Freeze_CostsPointsIsCappedAndSavesAMissedDay()
+        {
+            WinOn(10, 4999);
+            Assert.IsFalse(GameStats.TryBuyFreeze(), "puan yetmiyor");
+            WinOn(11, 11000);
+            Assert.IsTrue(GameStats.TryBuyFreeze());
+            Assert.IsTrue(GameStats.TryBuyFreeze());
+            Assert.IsFalse(GameStats.TryBuyFreeze(), "en fazla 2");
+            Assert.AreEqual(15999 - 10000, GameStats.Load().points);
+
+            WinOn(13);
+            Assert.AreEqual(3, Streak);
+            Assert.AreEqual(1, GameStats.Load().freezes);
+
+            WinOn(16); // 2 gün kaçtı, 1 dondurucu yetmez: seri sıfırlanır, dondurucu harcanmaz
+            Assert.AreEqual(1, Streak);
+            Assert.AreEqual(1, GameStats.Load().freezes);
+        }
+
+        [Test]
+        public void Freeze_BoughtAfterTheBreakDoesNotReviveTheStreak()
+        {
+            WinOn(10, 6000); WinOn(11);
+            GameStats.Today = () => 13;
+            Assert.IsTrue(GameStats.TryBuyFreeze());
+            Assert.AreEqual(0, Streak);
+            WinOn(13);
+            Assert.AreEqual(1, Streak);
+        }
+
+        [Test]
+        public void Badges_Streak()
+        {
+            for (int day = 10; day < 40; day++) WinOn(day);
+            CollectionAssert.IsSupersetOf(GameStats.AwardBadges(Difficulty.Easy, 500, 1, 1),
+                new[] { "ON A ROLL", "WEEK WARRIOR", "UNSTOPPABLE" });
+        }
+
+        [Test]
+        public void StatsDialog_BuyButtonBuysAFreeze()
+        {
+            WinOn(1000, 5000);
+            Call(rig.Ui, "ShowStats");
+            var button = rig.Root.Q<Button>("BtnBuyFreeze");
+            Assert.IsTrue(button.enabledSelf);
+            Click(button);
+
+            Assert.AreEqual(1, GameStats.Load().freezes);
+            Assert.AreEqual("STATISTICS", rig.DialogTitle());
+            StringAssert.Contains("Freezes 1/2", rig.Root.Q<Label>(className: "dialog-message").text);
+            Assert.IsFalse(rig.Root.Q<Button>("BtnBuyFreeze").enabledSelf);
+        }
+
+        static void Click(Button button) => ((System.Action)typeof(Clickable)
+            .GetField("clicked", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)
+            .GetValue(button.clickable))();
+
+        // Gün 1001: görevler 0 (1 bulmaca), 2 (hatasız), 4 (20 not)
+        static void UseQuestDay() => GameStats.Today = () => 1001;
+
+        [Test]
+        public void Quests_ThreeDifferentOnesPerDayAndTheyRotate()
+        {
+            UseQuestDay();
+            CollectionAssert.AreEqual(new[] { 0, 2, 4 }, GameStats.TodaysQuests());
+            for (int day = 0; day < 14; day++)
+            {
+                int d = day;
+                GameStats.Today = () => d;
+                CollectionAssert.AllItemsAreUnique(GameStats.TodaysQuests());
+            }
+        }
+
+        [Test]
+        public void Quests_PayOnceAndResetNextDay()
+        {
+            UseQuestDay();
+            CollectionAssert.AreEqual(new[] { "Solve a puzzle", "Solve with no mistakes" },
+                GameStats.RecordQuestWin(Difficulty.Easy, 500, 0, 1));
+            CollectionAssert.IsEmpty(GameStats.RecordQuestWin(Difficulty.Easy, 500, 0, 1));
+            Assert.AreEqual(1500, GameStats.Load().points);
+
+            GameStats.Today = () => 1008;
+            CollectionAssert.AreEqual(new[] { 0, 0, 0 }, GameStats.LoadForToday().questProgress);
+
+            GameStats.Today = () => 1000;
+            Assert.AreEqual(1001, GameStats.LoadForToday().questDay, "saat geri alınınca görevler yenilenmez");
+        }
+
+        [Test]
+        public void Quests_FinishingAllThreeThroughNotesUnlocksSweepImmediately()
+        {
+            UseQuestDay();
+            GameStats.RecordQuestWin(Difficulty.Easy, 500, 0, 1);
+            for (int i = 0; i < 25; i++) GameStats.RecordNote();
+
+            var data = GameStats.Load();
+            Assert.AreEqual(20, data.questProgress[2]);
+            Assert.AreEqual(500 + 1000 + 500, data.points);
+            Assert.AreNotEqual(0, data.badges & (1 << 12), "CLEAN SWEEP");
+            Assert.AreEqual("CLEAN SWEEP", GameStats.Badges[12].name);
+            Assert.AreEqual("QUESTER", GameStats.Badges[13].name);
+        }
+
+        [Test]
+        public void Quests_OnlyAddingANoteCounts()
+        {
+            UseQuestDay();
+            rig.Gm.StartNewGame(Difficulty.Easy);
+            int i = 0;
+            while (rig.Puzzle[i / 9, i % 9] != 0) i++;
+            rig.Board.SelectCell(i);
+            Call(rig.Ui, "ToggleNotesMode");
+
+            Call(rig.Ui, "OnNumpadPressed", 1);
+            Call(rig.Ui, "OnNumpadPressed", 1); // notu siler
+            Assert.AreEqual(1, GameStats.Load().questProgress[2]);
+        }
+
+        [Test]
+        public void Quests_WinShowsTheFinishedOnes()
+        {
+            UseQuestDay();
+            rig.Gm.StartNewGame(Difficulty.Easy);
+            rig.Gm.SolvePuzzle();
+
+            StringAssert.Contains("Solve a puzzle", rig.Root.Q<Label>(className: "dialog-message").text);
+        }
+
+        [Test]
+        public void Quests_ButtonOpensTodaysList()
+        {
+            UseQuestDay();
+            Call(rig.Ui, "ShowStats");
+            Click(rig.Root.Q<Button>(className: "quests-btn"));
+
+            Assert.AreEqual("DAILY QUESTS", rig.DialogTitle());
+            Assert.AreEqual(3, rig.Root.Query<Label>(className: "badge").ToList().Count);
         }
 
         [Test]
