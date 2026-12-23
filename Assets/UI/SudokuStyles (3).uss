@@ -429,9 +429,12 @@
 .settings-btn__line--short { width: 30px; }
 
 .freeze-btn { width: 600px; align-self: center; margin-bottom: 25px; }
+.radar { align-self: center; margin-bottom: 20px; }
+.radar__label { position: absolute; width: 220px; font-size: 24px; color: rgb(40, 38, 35); -unity-text-align: middle-center; margin: 0; padding: 0; }
 .quests-btn { background-color: rgb(180, 175, 165); color: rgb(40, 38, 35); }
 
 .badge { font-size: 28px; color: rgb(40, 38, 35); -unity-font-style: bold; margin-bottom: 18px; -unity-text-align: middle-center; }
+.quest-header { font-size: 34px; color: rgb(40, 38, 35); -unity-font-style: bold; margin-bottom: 18px; -unity-text-align: middle-center; }
 .badge-list { max-height: 1150px; margin-bottom: 25px; }
 .badge--locked { color: rgb(112, 109, 104); -unity-font-style: normal; }
 

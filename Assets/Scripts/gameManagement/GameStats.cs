@@ -25,6 +25,10 @@ namespace gameManagement
         public int[] questProgress = new int[GameStats.QuestsPerDay]; // TodaysQuests() sırasıyla
         public int questsDone;
         public bool sweptOnce; // bir günde tüm görevler bitirildi mi
+        public int questWeek;
+        public int[] weeklyProgress = new int[GameStats.QuestsPerDay]; // ThisWeeksQuests() sırasıyla
+        public bool weekSweptOnce;
+        public int ratedWins, flawlessWins, hintlessWins; // radar grafiği için
     }
 
     // Puan hesabı ve yerel istatistik
@@ -49,6 +53,8 @@ namespace gameManagement
             ("UNSTOPPABLE", "Reach a 30-day streak"),
             ("CLEAN SWEEP", "Finish all daily quests in a day"),
             ("QUESTER", "Complete 10 daily quests"),
+            ("WELL ROUNDED", "Every profile skill at 50%"),
+            ("WEEK CHAMPION", "Finish all weekly quests in a week"),
         };
 
         public const int FreezePrice = 5000, MaxFreezes = 2;
@@ -106,13 +112,30 @@ namespace gameManagement
             ("Solve in under 10 minutes", 1, 750),
         };
 
-        // Güne göre döner: aynı gün aynı görevler, üçü birbirinden farklı
-        public static int[] TodaysQuests()
+        public static readonly (string name, int target, int reward)[] WeeklyQuests =
+        {
+            ("Solve 10 puzzles", 10, 3000),
+            ("Solve 3 Hard puzzles", 3, 4000),
+            ("Solve 5 with no mistakes", 5, 3000),
+            ("Add 100 notes", 100, 2000),
+            ("Solve 5 without hints", 5, 3000),
+        };
+        const int TenWinsWeekly = 0, HardWeekly = 1, FlawlessWeekly = 2, NotesWeekly = 3, NoHintWeekly = 4;
+
+        // Gün 0 (2020-01-01) çarşamba; +2 ile haftalar pazartesi başlar
+        static int Week => (Today() + 2) / 7;
+
+        public static int[] ThisWeeksQuests() => Rotate(Week, WeeklyQuests.Length);
+
+        static int[] Rotate(int period, int poolSize)
         {
             var picked = new int[QuestsPerDay];
-            for (int i = 0; i < QuestsPerDay; i++) picked[i] = (Today() + i * 2) % Quests.Length;
+            for (int i = 0; i < QuestsPerDay; i++) picked[i] = (period + i * 2) % poolSize;
             return picked;
         }
+
+        // Güne göre döner: aynı gün aynı görevler, üçü birbirinden farklı
+        public static int[] TodaysQuests() => Rotate(Today(), Quests.Length);
 
         // Yeni güne geçildiyse ilerleme sıfırlanır (saat geri alınırsa sıfırlanmaz)
         public static StatsData LoadForToday()
@@ -123,6 +146,11 @@ namespace gameManagement
                 data.questDay = Today();
                 data.questProgress = new int[QuestsPerDay];
             }
+            if (Week > data.questWeek || data.weeklyProgress == null || data.weeklyProgress.Length != QuestsPerDay)
+            {
+                data.questWeek = Week;
+                data.weeklyProgress = new int[QuestsPerDay];
+            }
             return data;
         }
 
@@ -132,12 +160,25 @@ namespace gameManagement
             var data = LoadForToday();
             var completed = new List<string>();
 
-            Progress(data, WinQuest, completed);
-            Progress(data, TwoWinsQuest, completed);
-            if (difficulty == Difficulty.Hard) Progress(data, HardQuest, completed);
-            if (mistakes == 0) Progress(data, FlawlessQuest, completed);
-            if (hintsUsed == 0) Progress(data, NoHintQuest, completed);
-            if (seconds < 600f) Progress(data, FastQuest, completed);
+            Daily(data, WinQuest, completed);
+            Daily(data, TwoWinsQuest, completed);
+            Weekly(data, TenWinsWeekly, completed);
+            if (difficulty == Difficulty.Hard)
+            {
+                Daily(data, HardQuest, completed);
+                Weekly(data, HardWeekly, completed);
+            }
+            if (mistakes == 0)
+            {
+                Daily(data, FlawlessQuest, completed);
+                Weekly(data, FlawlessWeekly, completed);
+            }
+            if (hintsUsed == 0)
+            {
+                Daily(data, NoHintQuest, completed);
+                Weekly(data, NoHintWeekly, completed);
+            }
+            if (seconds < 600f) Daily(data, FastQuest, completed);
 
             Save(data);
             return completed;
@@ -147,30 +188,49 @@ namespace gameManagement
         {
             var data = LoadForToday();
             var completed = new List<string>();
-            if (!Progress(data, NotesQuest, completed)) return;
+            bool changed = Daily(data, NotesQuest, completed);
+            changed |= Weekly(data, NotesWeekly, completed);
+            if (!changed) return;
 
             // Not görevi kazanma dışında biter; görev rozetleri sonraki kazanmayı beklemesin
             if (completed.Count > 0) Unlock(data, QuestBadges(data));
             Save(data);
         }
 
-        // Görev bugün aktif ve bitmemişse bir ilerletir; bitince ödülü bakiyeye ekler
-        static bool Progress(StatsData data, int quest, List<string> completed)
+        static bool Daily(StatsData data, int quest, List<string> completed)
         {
-            int slot = Array.IndexOf(TodaysQuests(), quest);
-            var (name, target, reward) = Quests[quest];
-            if (slot < 0 || data.questProgress[slot] >= target) return false;
+            if (!Progress(data, Quests, TodaysQuests(), data.questProgress, quest, completed, out bool finished, out bool all))
+                return false;
+            if (finished) data.questsDone++;
+            data.sweptOnce |= all;
+            return true;
+        }
 
-            if (++data.questProgress[slot] < target) return true;
+        static bool Weekly(StatsData data, int quest, List<string> completed)
+        {
+            if (!Progress(data, WeeklyQuests, ThisWeeksQuests(), data.weeklyProgress, quest, completed, out _, out bool all))
+                return false;
+            data.weekSweptOnce |= all;
+            return true;
+        }
 
+        // Görev şu an aktif ve bitmemişse bir ilerletir; bitince ödülü bakiyeye ekler
+        static bool Progress(StatsData data, (string name, int target, int reward)[] pool, int[] active, int[] progress,
+            int quest, List<string> completed, out bool finished, out bool all)
+        {
+            finished = all = false;
+            int slot = Array.IndexOf(active, quest);
+            var (name, target, reward) = pool[quest];
+            if (slot < 0 || progress[slot] >= target) return false;
+
+            if (++progress[slot] < target) return true;
+
+            finished = true;
             data.points += reward;
-            data.questsDone++;
             completed.Add(name);
 
-            var today = TodaysQuests();
-            bool all = true;
-            for (int i = 0; i < QuestsPerDay; i++) all &= data.questProgress[i] >= Quests[today[i]].target;
-            data.sweptOnce |= all;
+            all = true;
+            for (int i = 0; i < QuestsPerDay; i++) all &= progress[i] >= pool[active[i]].target;
             return true;
         }
 
@@ -182,6 +242,7 @@ namespace gameManagement
             var earned = new bool[Badges.Length];
             earned[QuestBadgeStart] = data.sweptOnce;
             earned[QuestBadgeStart + 1] = data.questsDone >= 10;
+            earned[Badges.Length - 1] = data.weekSweptOnce; // WEEK CHAMPION listenin sonunda
             return earned;
         }
 
@@ -197,18 +258,47 @@ namespace gameManagement
             return unlocked;
         }
 
+        public static readonly string[] SkillNames = { "SPEED", "ACCURACY", "NO HINTS", "WIN RATE", "STREAK" };
+
+        // Radar eksenleri, 0..1 (SkillNames sırasıyla)
+        public static float[] Skills(StatsData data)
+        {
+            float speed = 0;
+            int levelsWon = 0, played = 0, won = 0;
+            for (int i = 0; i < data.byDifficulty.Length; i++)
+            {
+                var s = data.byDifficulty[i];
+                played += s.played;
+                won += s.won;
+                if (s.won == 0) continue;
+                speed += Mathf.Clamp01(1f - s.bestTime / ParSeconds(i));
+                levelsWon++;
+            }
+
+            float Share(int part, int whole) => whole > 0 ? Mathf.Clamp01((float)part / whole) : 0f;
+            return new[]
+            {
+                levelsWon > 0 ? speed / levelsWon : 0f,
+                Share(data.flawlessWins, data.ratedWins),
+                Share(data.hintlessWins, data.ratedWins),
+                Share(won, played),
+                Share(CurrentStreak(data), 7),
+            };
+        }
+
         // Testler kendi dosyasını kullanabilsin diye değiştirilebilir; null = varsayılan yol
         public static string FilePath;
 
         static string PathToFile => FilePath ?? Path.Combine(Application.persistentDataPath, "stats.json");
+
+        static int ParSeconds(int level) => 600 + 300 * level;
 
         // Zorluk taban puanı + hedef sürenin altındaki her saniye için bonus - ipucu ve hata cezaları
         public static int Score(Difficulty difficulty, float seconds, int mistakes, int hintsUsed)
         {
             int level = (int)difficulty;
             int basePoints = 1000 * (level + 1);
-            int parSeconds = 600 + 300 * level;
-            int bonus = Mathf.Max(0, parSeconds - (int)seconds) * PointsPerSecond;
+            int bonus = Mathf.Max(0, ParSeconds(level) - (int)seconds) * PointsPerSecond;
             return Mathf.Max(0, basePoints + bonus - hintsUsed * HintPenalty - mistakes * MistakePenalty);
         }
 
@@ -235,7 +325,7 @@ namespace gameManagement
         }
 
         // Yeni en yüksek puan ise true
-        public static bool RecordWin(Difficulty difficulty, float seconds, int score)
+        public static bool RecordWin(Difficulty difficulty, float seconds, int score, int mistakes = 0, int hintsUsed = 0)
         {
             var data = Load();
             var s = data.byDifficulty[(int)difficulty];
@@ -243,6 +333,9 @@ namespace gameManagement
 
             s.won++;
             data.points += score;
+            data.ratedWins++;
+            if (mistakes == 0) data.flawlessWins++;
+            if (hintsUsed == 0) data.hintlessWins++;
             AdvanceStreak(data);
             if (newBest) s.bestScore = score;
             if (s.bestTime <= 0f || seconds < s.bestTime) s.bestTime = seconds;
@@ -280,6 +373,8 @@ namespace gameManagement
                 data.streak >= 30,
                 data.sweptOnce,
                 data.questsDone >= 10,
+                Array.TrueForAll(Skills(data), v => v >= 0.5f),
+                data.weekSweptOnce,
             };
 
             var unlocked = Unlock(data, earned);

@@ -207,7 +207,7 @@ namespace Sudoku.Tests
             Click(button);
 
             Assert.AreEqual(1, GameStats.Load().freezes);
-            Assert.AreEqual("STATISTICS", rig.DialogTitle());
+            Assert.AreEqual("PROFILE", rig.DialogTitle());
             StringAssert.Contains("Freezes 1/2", rig.Root.Q<Label>(className: "dialog-message").text);
             Assert.IsFalse(rig.Root.Q<Button>("BtnBuyFreeze").enabledSelf);
         }
@@ -257,7 +257,7 @@ namespace Sudoku.Tests
 
             var data = GameStats.Load();
             Assert.AreEqual(20, data.questProgress[2]);
-            Assert.AreEqual(500 + 1000 + 500, data.points);
+            Assert.AreEqual(500 + 1000 + 500, data.points, "haftalık not görevi 25 notta bitmez");
             Assert.AreNotEqual(0, data.badges & (1 << 12), "CLEAN SWEEP");
             Assert.AreEqual("CLEAN SWEEP", GameStats.Badges[12].name);
             Assert.AreEqual("QUESTER", GameStats.Badges[13].name);
@@ -288,6 +288,36 @@ namespace Sudoku.Tests
             StringAssert.Contains("Solve a puzzle", rig.Root.Q<Label>(className: "dialog-message").text);
         }
 
+        // Gün 1001 → hafta 143: haftalık görevler 3 (100 not), 0 (10 bulmaca), 2 (5 hatasız)
+        [Test]
+        public void Weekly_PaysOnceAndResetsOnMonday()
+        {
+            UseQuestDay();
+            CollectionAssert.AreEqual(new[] { 3, 0, 2 }, GameStats.ThisWeeksQuests());
+            for (int i = 0; i < 9; i++) GameStats.RecordQuestWin(Difficulty.Easy, 700, 1, 1);
+            CollectionAssert.Contains(GameStats.RecordQuestWin(Difficulty.Easy, 700, 1, 1), "Solve 10 puzzles");
+            CollectionAssert.IsEmpty(GameStats.RecordQuestWin(Difficulty.Easy, 700, 1, 1));
+            Assert.AreEqual(500 + 3000, GameStats.Load().points);
+
+            GameStats.Today = () => 1005; // aynı hafta (pazar)
+            Assert.AreEqual(10, GameStats.LoadForToday().weeklyProgress[1]);
+            GameStats.Today = () => 1006; // pazartesi
+            Assert.AreEqual(0, GameStats.LoadForToday().weeklyProgress[1]);
+        }
+
+        [Test]
+        public void Weekly_FinishingAllThreeUnlocksWeekChampion()
+        {
+            UseQuestDay();
+            for (int i = 0; i < 10; i++) GameStats.RecordQuestWin(Difficulty.Easy, 700, 0, 1);
+            Assert.IsFalse(GameStats.Load().weekSweptOnce);
+            for (int i = 0; i < 100; i++) GameStats.RecordNote();
+
+            int last = GameStats.Badges.Length - 1;
+            Assert.AreEqual("WEEK CHAMPION", GameStats.Badges[last].name);
+            Assert.AreNotEqual(0, GameStats.Load().badges & (1 << last));
+        }
+
         [Test]
         public void Quests_ButtonOpensTodaysList()
         {
@@ -295,8 +325,49 @@ namespace Sudoku.Tests
             Call(rig.Ui, "ShowStats");
             Click(rig.Root.Q<Button>(className: "quests-btn"));
 
-            Assert.AreEqual("DAILY QUESTS", rig.DialogTitle());
-            Assert.AreEqual(3, rig.Root.Query<Label>(className: "badge").ToList().Count);
+            Assert.AreEqual("QUESTS", rig.DialogTitle());
+            Assert.AreEqual(6, rig.Root.Query<Label>(className: "badge").ToList().Count);
+        }
+
+        [Test]
+        public void Skills_AreZeroWithoutGamesAndFollowTheStats()
+        {
+            CollectionAssert.AreEqual(new float[5], GameStats.Skills(GameStats.Load()));
+
+            GameStats.RecordStart(Difficulty.Easy);
+            GameStats.RecordStart(Difficulty.Easy);
+            GameStats.RecordWin(Difficulty.Easy, 150, 1, 0, 2);
+
+            var v = GameStats.Skills(GameStats.Load());
+            Assert.AreEqual(0.75f, v[0], 0.001f, "hız: hedefin dörtte biri");
+            Assert.AreEqual(1f, v[1], "hatasız");
+            Assert.AreEqual(0f, v[2], "ipucu kullanıldı");
+            Assert.AreEqual(0.5f, v[3], 0.001f);
+            Assert.AreEqual(1f / 7, v[4], 0.001f);
+        }
+
+        [Test]
+        public void Badges_WellRoundedNeedsEverySkillAtHalf()
+        {
+            for (int day = 10; day < 13; day++) WinOn(day);
+            CollectionAssert.DoesNotContain(GameStats.AwardBadges(Difficulty.Easy, 500, 1, 1), "WELL ROUNDED");
+
+            for (int day = 13; day < 14; day++) WinOn(day);
+            GameStats.RecordStart(Difficulty.Easy);
+            GameStats.RecordWin(Difficulty.Easy, 100, 1);
+            CollectionAssert.Contains(GameStats.AwardBadges(Difficulty.Easy, 100, 0, 0), "WELL ROUNDED");
+        }
+
+        [Test]
+        public void Profile_HasARadarChartWithEverySkill()
+        {
+            Call(rig.Ui, "ShowStats");
+
+            var chart = rig.Root.Q<Ui.RadarChart>();
+            Assert.IsNotNull(chart);
+            Assert.AreEqual(5, chart.Query<Label>(className: "radar__label").ToList().Count);
+            Assert.AreEqual(Ui.RadarChart.Point(0, 5, 0).x, Ui.RadarChart.Point(0, 5, 1).x, 0.01f, "ilk eksen tepede");
+            Assert.Less(Ui.RadarChart.Point(0, 5, 1).y, Ui.RadarChart.Point(0, 5, 0).y);
         }
 
         [Test]

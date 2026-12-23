@@ -186,14 +186,14 @@ namespace Ui
             var data = GameStats.Load();
             var stats = data.byDifficulty;
             var text = new System.Text.StringBuilder();
-            text.Append($"Streak {Days(GameStats.CurrentStreak(data))}\nPoints {data.points}  •  Freezes {data.freezes}/{GameStats.MaxFreezes}\n\n");
+            text.Append($"Streak {Days(GameStats.CurrentStreak(data))}\nPoints {data.points}  •  Freezes {data.freezes}/{GameStats.MaxFreezes}\n\nWON  •  BEST TIME  •  BEST SCORE\n");
 
             for (int i = 0; i < stats.Length; i++)
             {
                 var s = stats[i];
                 int rate = s.played > 0 ? Mathf.RoundToInt(100f * s.won / s.played) : 0;
                 string best = s.won > 0 ? FormatTime(s.bestTime) : "--:--";
-                text.Append($"{((Difficulty)i).ToString().ToUpperInvariant()}\nPlayed {s.played}  •  Won {rate}%\nBest {best}  •  Score {s.bestScore}\n\n");
+                text.Append($"{((Difficulty)i).ToString().ToUpperInvariant()}  {s.won}/{s.played} ({rate}%)  •  {best}  •  {s.bestScore}\n");
             }
 
             var buy = new Button(() =>
@@ -204,36 +204,46 @@ namespace Ui
             buy.AddToClassList("freeze-btn");
             buy.SetEnabled(data.freezes < GameStats.MaxFreezes && data.points >= GameStats.FreezePrice);
 
-            var quests = new Button(ShowQuests) { text = "DAILY QUESTS" };
+            var quests = new Button(ShowQuests) { text = "QUESTS" };
             quests.AddToClassList("dialog-btn");
             quests.AddToClassList("freeze-btn");
             quests.AddToClassList("quests-btn");
 
             var body = new VisualElement();
+            body.Add(new RadarChart(GameStats.SkillNames, GameStats.Skills(data)));
             body.Add(quests);
             body.Add(buy);
 
-            _dialogUI.ShowMessage("STATISTICS", text.ToString().TrimEnd(), "CLOSE", null, "BADGES", ShowBadges, body);
+            _dialogUI.ShowMessage("PROFILE", text.ToString().TrimEnd(), "CLOSE", null, "BADGES", ShowBadges, body);
         }
 
         private void ShowQuests()
         {
             Sfx.Menu();
             var data = GameStats.LoadForToday();
-            var today = GameStats.TodaysQuests();
             var body = new VisualElement();
 
-            for (int i = 0; i < today.Length; i++)
+            AddQuestRows(body, "TODAY", GameStats.Quests, GameStats.TodaysQuests(), data.questProgress);
+            AddQuestRows(body, "THIS WEEK", GameStats.WeeklyQuests, GameStats.ThisWeeksQuests(), data.weeklyProgress);
+
+            _dialogUI.ShowMessage("QUESTS", null, "CLOSE", null, body: body);
+        }
+
+        private static void AddQuestRows(VisualElement body, string header, (string name, int target, int reward)[] pool, int[] active, int[] progress)
+        {
+            var title = new Label(header);
+            title.AddToClassList("quest-header");
+            body.Add(title);
+
+            for (int i = 0; i < active.Length; i++)
             {
-                var (name, target, reward) = GameStats.Quests[today[i]];
-                bool done = data.questProgress[i] >= target;
-                var row = new Label($"{(done ? "✓ " : "")}{name}\n{data.questProgress[i]}/{target}  •  +{reward} points");
+                var (name, target, reward) = pool[active[i]];
+                bool done = progress[i] >= target;
+                var row = new Label($"{(done ? "✓ " : "")}{name}\n{progress[i]}/{target}  •  +{reward} points");
                 row.AddToClassList("badge");
                 if (!done) row.AddToClassList("badge--locked");
                 body.Add(row);
             }
-
-            _dialogUI.ShowMessage("DAILY QUESTS", null, "CLOSE", null, body: body);
         }
 
         private void ShowBadges()

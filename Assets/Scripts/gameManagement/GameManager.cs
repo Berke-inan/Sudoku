@@ -510,7 +510,7 @@ namespace gameManagement
 
                 float seconds = uiBuilder.ElapsedSeconds;
                 int score = GameStats.Score(currentDifficulty, seconds, mistakes, HintLimit - remainingHint);
-                bool newBest = GameStats.RecordWin(currentDifficulty, seconds, score);
+                bool newBest = GameStats.RecordWin(currentDifficulty, seconds, score, mistakes, HintLimit - remainingHint);
                 var quests = GameStats.RecordQuestWin(currentDifficulty, seconds, mistakes, HintLimit - remainingHint);
                 var badges = GameStats.AwardBadges(currentDifficulty, seconds, mistakes, HintLimit - remainingHint);
                 uiBuilder.ShowWinDialog(score, newBest, badges, quests);
