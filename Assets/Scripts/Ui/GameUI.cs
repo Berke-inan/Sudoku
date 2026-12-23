@@ -48,6 +48,11 @@ namespace Ui
 
         public event System.Action<int, int> OnNumberEntered;
         public event System.Action<Difficulty> OnDifficultyChangedEvent;
+        public event System.Action OnTimeUp;
+
+        private float _blitzBudget = 0f; // 0 = klasik mod
+        public float BlitzBudget => _blitzBudget;
+        public float TimeLeft => _blitzBudget - _elapsedSeconds;
 
         private void Awake()
         {
@@ -80,11 +85,49 @@ namespace Ui
             _boardUI.OnCellClickedEvent -= HandleCellClicked;
         }
 
-        private void Update()
+        private void Update() => Tick(Time.deltaTime);
+
+        public void Tick(float deltaTime)
         {
-            if (!_timerRunning || _timerLabel == null) return;
-            _elapsedSeconds += Time.deltaTime;
-            _timerLabel.text = FormatTime(_elapsedSeconds);
+            if (!_timerRunning) return;
+            _elapsedSeconds += deltaTime;
+            RefreshTimerLabel();
+
+            if (_blitzBudget > 0f && TimeLeft <= 0f)
+            {
+                _timerRunning = false;
+                OnTimeUp?.Invoke();
+            }
+        }
+
+        private void RefreshTimerLabel()
+        {
+            if (_timerLabel == null) return;
+            _timerLabel.text = _blitzBudget > 0f
+                ? $"BLITZ {FormatTime(Mathf.Ceil(Mathf.Max(0f, TimeLeft)))}"
+                : FormatTime(_elapsedSeconds);
+        }
+
+        // Elapsed gerçek geçen süre olarak kalır; bonus ve ceza süre hakkını değiştirir
+        public void SetBlitzBudget(float seconds)
+        {
+            _blitzBudget = seconds;
+            _root?.Q<Button>("BtnUndo")?.SetEnabled(seconds <= 0f);
+            ApplyTimerVisibility();
+            UpdateMistakeCountUI(_mistakeCount);
+            RefreshTimerLabel();
+        }
+
+        public void AddBlitzTime(float seconds)
+        {
+            if (_blitzBudget <= 0f) return;
+            _blitzBudget += seconds;
+            RefreshTimerLabel();
+        }
+
+        public void ShowTimeUpDialog()
+        {
+            _dialogUI.ShowMessage("TIME'S UP", "The clock ran out. Try again!", "NEW BLITZ", StartNewGame);
         }
 
         private string FormatTime(float seconds)
@@ -139,7 +182,7 @@ namespace Ui
         public void ApplyTimerVisibility()
         {
             if (_timerLabel != null)
-                _timerLabel.style.display = GameSettings.TimerVisible ? DisplayStyle.Flex : DisplayStyle.None;
+                _timerLabel.style.display = GameSettings.TimerVisible || _blitzBudget > 0f ? DisplayStyle.Flex : DisplayStyle.None;
         }
 
         private void ShowSettings()
@@ -307,11 +350,17 @@ namespace Ui
         private void OnNewGameClicked()
         {
             Sfx.Menu();
+            var blitz = new Button(() => { Sfx.Menu(); _dialogUI.CloseDialog(); StartNewGame(true); }) { name = "BtnBlitz", text = "BLITZ" };
+            blitz.AddToClassList("dialog-btn");
+            blitz.AddToClassList("freeze-btn");
+            blitz.AddToClassList("quests-btn");
+
             _dialogUI.ShowMessage(
                 "NEW GAME",
-                "Are you sure you want to start a new game? Current progress will be lost.",
-                "YES", StartNewGame,
-                "NO", null
+                "Choose a mode. Current progress will be lost.",
+                "CLASSIC", () => StartNewGame(false),
+                "CANCEL", null,
+                blitz
             );
         }
 
@@ -414,11 +463,19 @@ namespace Ui
             _isPaused = true;
             _timerRunning = false;
 
+            // Blitz'te aynı tahta tekrar oynanmaz
             // "StartNewGame" yerine "RestartCurrentGame" çağırılacak
             _dialogUI.ShowMessage("PAUSED", null, "RESUME", ResumeGame, "RESTART", RestartCurrentGame);
         }
         private void RestartCurrentGame()
         {
+            if (_blitzBudget > 0f)
+            {
+                _dialogUI.CloseDialog();
+                StartNewGame();
+                return;
+            }
+
             ClearGameState();
             gameManager.RestartCurrentPuzzle();
             _dialogUI.CloseDialog(); // Menüyü kapatmayı unutmayalım
@@ -441,6 +498,12 @@ namespace Ui
             );
         }
 
+        private void StartNewGame(bool blitz)
+        {
+            gameManager.Blitz = blitz;
+            StartNewGame();
+        }
+
         private void StartNewGame()
         {
             ClearGameState();
@@ -459,6 +522,7 @@ namespace Ui
         private void ClearGameState()
         {
             _isPaused = false;
+            _blitzBudget = 0f;
 
             _boardUI.ClearAllCells();
             _elapsedSeconds = 0f;
@@ -472,7 +536,7 @@ namespace Ui
         {
             _mistakeCount = count;
             if (_mistakesLabel != null)
-                _mistakesLabel.text = GameSettings.StrikeRuleEnabled ? $"✕ {count} / 3  MISTAKES" : $"✕ {count}  MISTAKES";
+                _mistakesLabel.text = GameSettings.StrikeRuleEnabled && _blitzBudget <= 0f ? $"✕ {count} / 3  MISTAKES" : $"✕ {count}  MISTAKES";
         }
 
         public void UpdateHintUI(int hintsLeft)

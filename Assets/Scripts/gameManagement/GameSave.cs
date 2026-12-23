@@ -17,6 +17,7 @@ namespace gameManagement
         public float elapsed;
         public bool autoSolveOffered;
         public bool counted;
+        public float blitzBudget; // 0 = klasik; Blitz'te toplam süre hakkı
     }
 
     public static class GameSave

@@ -216,8 +216,8 @@ namespace Sudoku.Tests
             .GetField("clicked", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)
             .GetValue(button.clickable))();
 
-        // Gün 1001: görevler 0 (1 bulmaca), 2 (hatasız), 4 (20 not)
-        static void UseQuestDay() => GameStats.Today = () => 1001;
+        // Gün 992 (pazartesi): görevler 0 (1 bulmaca), 2 (hatasız), 4 (20 not)
+        static void UseQuestDay() => GameStats.Today = () => 992;
 
         [Test]
         public void Quests_ThreeDifferentOnesPerDayAndTheyRotate()
@@ -241,11 +241,11 @@ namespace Sudoku.Tests
             CollectionAssert.IsEmpty(GameStats.RecordQuestWin(Difficulty.Easy, 500, 0, 1));
             Assert.AreEqual(1500, GameStats.Load().points);
 
-            GameStats.Today = () => 1008;
+            GameStats.Today = () => 1000;
             CollectionAssert.AreEqual(new[] { 0, 0, 0 }, GameStats.LoadForToday().questProgress);
 
-            GameStats.Today = () => 1000;
-            Assert.AreEqual(1001, GameStats.LoadForToday().questDay, "saat geri alınınca görevler yenilenmez");
+            GameStats.Today = () => 991;
+            Assert.AreEqual(992, GameStats.LoadForToday().questDay, "saat geri alınınca görevler yenilenmez");
         }
 
         [Test]
@@ -288,20 +288,20 @@ namespace Sudoku.Tests
             StringAssert.Contains("Solve a puzzle", rig.Root.Q<Label>(className: "dialog-message").text);
         }
 
-        // Gün 1001 → hafta 143: haftalık görevler 3 (100 not), 0 (10 bulmaca), 2 (5 hatasız)
+        // Gün 992 → hafta 142: haftalık görevler 4 (5 ipucusuz), 0 (10 bulmaca), 2 (5 hatasız)
         [Test]
         public void Weekly_PaysOnceAndResetsOnMonday()
         {
             UseQuestDay();
-            CollectionAssert.AreEqual(new[] { 3, 0, 2 }, GameStats.ThisWeeksQuests());
+            CollectionAssert.AreEqual(new[] { 4, 0, 2 }, GameStats.ThisWeeksQuests());
             for (int i = 0; i < 9; i++) GameStats.RecordQuestWin(Difficulty.Easy, 700, 1, 1);
             CollectionAssert.Contains(GameStats.RecordQuestWin(Difficulty.Easy, 700, 1, 1), "Solve 10 puzzles");
             CollectionAssert.IsEmpty(GameStats.RecordQuestWin(Difficulty.Easy, 700, 1, 1));
             Assert.AreEqual(500 + 3000, GameStats.Load().points);
 
-            GameStats.Today = () => 1005; // aynı hafta (pazar)
+            GameStats.Today = () => 998; // aynı hafta (pazar)
             Assert.AreEqual(10, GameStats.LoadForToday().weeklyProgress[1]);
-            GameStats.Today = () => 1006; // pazartesi
+            GameStats.Today = () => 999; // pazartesi
             Assert.AreEqual(0, GameStats.LoadForToday().weeklyProgress[1]);
         }
 
@@ -309,11 +309,12 @@ namespace Sudoku.Tests
         public void Weekly_FinishingAllThreeUnlocksWeekChampion()
         {
             UseQuestDay();
-            for (int i = 0; i < 10; i++) GameStats.RecordQuestWin(Difficulty.Easy, 700, 0, 1);
+            for (int i = 0; i < 9; i++) GameStats.RecordQuestWin(Difficulty.Easy, 700, 0, 0);
             Assert.IsFalse(GameStats.Load().weekSweptOnce);
-            for (int i = 0; i < 100; i++) GameStats.RecordNote();
+            GameStats.RecordQuestWin(Difficulty.Easy, 700, 0, 0);
+            GameStats.AwardBadges(Difficulty.Easy, 700, 0, 0);
 
-            int last = GameStats.Badges.Length - 1;
+            const int last = 15;
             Assert.AreEqual("WEEK CHAMPION", GameStats.Badges[last].name);
             Assert.AreNotEqual(0, GameStats.Load().badges & (1 << last));
         }

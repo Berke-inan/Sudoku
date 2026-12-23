@@ -55,6 +55,8 @@ namespace gameManagement
             ("QUESTER", "Complete 10 daily quests"),
             ("WELL ROUNDED", "Every profile skill at 50%"),
             ("WEEK CHAMPION", "Finish all weekly quests in a week"),
+            ("BLITZ START", "Win a Blitz game"),
+            ("BEAT THE CLOCK", "Win Blitz with 2 minutes left"),
         };
 
         public const int FreezePrice = 5000, MaxFreezes = 2;
@@ -98,7 +100,7 @@ namespace gameManagement
         }
 
         public const int QuestsPerDay = 3;
-        const int WinQuest = 0, HardQuest = 1, FlawlessQuest = 2, NoHintQuest = 3, NotesQuest = 4, TwoWinsQuest = 5, FastQuest = 6;
+        const int WinQuest = 0, HardQuest = 1, FlawlessQuest = 2, NoHintQuest = 3, NotesQuest = 4, TwoWinsQuest = 5, FastQuest = 6, BlitzQuest = 7;
 
         // Görev havuzu; yeni özellik geldikçe buraya da görev eklenir
         public static readonly (string name, int target, int reward)[] Quests =
@@ -110,6 +112,7 @@ namespace gameManagement
             ("Add 20 notes", 20, 500),
             ("Solve 2 puzzles", 2, 1000),
             ("Solve in under 10 minutes", 1, 750),
+            ("Solve a Blitz puzzle", 1, 1000),
         };
 
         public static readonly (string name, int target, int reward)[] WeeklyQuests =
@@ -119,8 +122,9 @@ namespace gameManagement
             ("Solve 5 with no mistakes", 5, 3000),
             ("Add 100 notes", 100, 2000),
             ("Solve 5 without hints", 5, 3000),
+            ("Solve 5 Blitz puzzles", 5, 4000),
         };
-        const int TenWinsWeekly = 0, HardWeekly = 1, FlawlessWeekly = 2, NotesWeekly = 3, NoHintWeekly = 4;
+        const int TenWinsWeekly = 0, HardWeekly = 1, FlawlessWeekly = 2, NotesWeekly = 3, NoHintWeekly = 4, BlitzWeekly = 5;
 
         // Gün 0 (2020-01-01) çarşamba; +2 ile haftalar pazartesi başlar
         static int Week => (Today() + 2) / 7;
@@ -155,7 +159,7 @@ namespace gameManagement
         }
 
         // Kazanılan oyunu görevlere işler, bu oyunla tamamlananların adlarını döndürür
-        public static List<string> RecordQuestWin(Difficulty difficulty, float seconds, int mistakes, int hintsUsed)
+        public static List<string> RecordQuestWin(Difficulty difficulty, float seconds, int mistakes, int hintsUsed, bool blitz = false)
         {
             var data = LoadForToday();
             var completed = new List<string>();
@@ -179,6 +183,11 @@ namespace gameManagement
                 Weekly(data, NoHintWeekly, completed);
             }
             if (seconds < 600f) Daily(data, FastQuest, completed);
+            if (blitz)
+            {
+                Daily(data, BlitzQuest, completed);
+                Weekly(data, BlitzWeekly, completed);
+            }
 
             Save(data);
             return completed;
@@ -235,14 +244,14 @@ namespace gameManagement
         }
 
         // Görev rozetleri Badges listesinde bu sıradan başlar
-        const int QuestBadgeStart = 12;
+        const int QuestBadgeStart = 12, WeekChampionBadge = 15;
 
         static bool[] QuestBadges(StatsData data)
         {
             var earned = new bool[Badges.Length];
             earned[QuestBadgeStart] = data.sweptOnce;
             earned[QuestBadgeStart + 1] = data.questsDone >= 10;
-            earned[Badges.Length - 1] = data.weekSweptOnce; // WEEK CHAMPION listenin sonunda
+            earned[WeekChampionBadge] = data.weekSweptOnce;
             return earned;
         }
 
@@ -345,7 +354,8 @@ namespace gameManagement
         }
 
         // RecordWin'den sonra çağrılır; yalnızca bu kazanmayla yeni açılan rozetlerin adlarını döndürür
-        public static List<string> AwardBadges(Difficulty difficulty, float seconds, int mistakes, int hintsUsed)
+        public static List<string> AwardBadges(Difficulty difficulty, float seconds, int mistakes, int hintsUsed,
+            bool blitz = false, float timeLeft = 0f)
         {
             var data = Load();
             int wins = 0;
@@ -375,6 +385,8 @@ namespace gameManagement
                 data.questsDone >= 10,
                 Array.TrueForAll(Skills(data), v => v >= 0.5f),
                 data.weekSweptOnce,
+                blitz,
+                blitz && timeLeft >= 120f,
             };
 
             var unlocked = Unlock(data, earned);

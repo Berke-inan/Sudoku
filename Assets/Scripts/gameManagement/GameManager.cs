@@ -28,6 +28,9 @@ namespace gameManagement
         private int remainingHint = HintLimit;
         private bool _autoSolveOffered = false;
         private Difficulty currentDifficulty = Difficulty.Medium;
+        public bool Blitz; // sonraki yeni oyunun modu; devam edilen oyunda kayıttan gelir
+        private static readonly float[] BlitzSeconds = { 300f, 420f, 600f };
+        private const float BlitzBonus = 3f, BlitzPenalty = 10f;
         private bool _finished = false;
         private bool _counted = false; // bu oyun istatistikte "oynandı" sayıldı mı
         private float _saveTimer = 0f;
@@ -38,6 +41,7 @@ namespace gameManagement
         {
             uiBuilder.OnNumberEntered += CheckPlayerInput;
             uiBuilder.OnDifficultyChangedEvent += StartNewGame;
+            uiBuilder.OnTimeUp += HandleTimeUp;
 
             if (GameSave.TryLoad(out SaveData saved))
                 uiBuilder.ShowContinueDialog(() => LoadSavedGame(saved), () => StartNewGame(Difficulty.Medium));
@@ -63,7 +67,7 @@ namespace gameManagement
             _finished = false;
             _counted = false;
             mistakes = 0;
-            remainingHint = HintLimit;
+            remainingHint = Blitz ? 0 : HintLimit; // Blitz'te ipucu yok
             _autoSolveOffered = false;
 
             uiBuilder.UpdateMistakeCountUI(0);
@@ -80,6 +84,7 @@ namespace gameManagement
             }
 
             uiBuilder.LoadMatrixToUI(puzzleMatris);
+            uiBuilder.SetBlitzBudget(Blitz ? BlitzSeconds[(int)difficulty] : 0f);
             SaveGame();
         }
 
@@ -509,10 +514,12 @@ namespace gameManagement
                 CountAsPlayed();
 
                 float seconds = uiBuilder.ElapsedSeconds;
-                int score = GameStats.Score(currentDifficulty, seconds, mistakes, HintLimit - remainingHint);
-                bool newBest = GameStats.RecordWin(currentDifficulty, seconds, score, mistakes, HintLimit - remainingHint);
-                var quests = GameStats.RecordQuestWin(currentDifficulty, seconds, mistakes, HintLimit - remainingHint);
-                var badges = GameStats.AwardBadges(currentDifficulty, seconds, mistakes, HintLimit - remainingHint);
+                int hintsUsed = Blitz ? 0 : HintLimit - remainingHint;
+                float timeLeft = Blitz ? uiBuilder.TimeLeft : 0f;
+                int score = GameStats.Score(currentDifficulty, seconds, mistakes, hintsUsed);
+                bool newBest = GameStats.RecordWin(currentDifficulty, seconds, score, mistakes, hintsUsed);
+                var quests = GameStats.RecordQuestWin(currentDifficulty, seconds, mistakes, hintsUsed, Blitz);
+                var badges = GameStats.AwardBadges(currentDifficulty, seconds, mistakes, hintsUsed, Blitz, timeLeft);
                 uiBuilder.ShowWinDialog(score, newBest, badges, quests);
                 return;
             }
@@ -525,9 +532,18 @@ namespace gameManagement
             }
         }
 
+        private void HandleTimeUp()
+        {
+            if (_finished) return;
+            _finished = true;
+            SaveGame();
+            uiBuilder.ShowTimeUpDialog();
+        }
+
         public void Undo()
         {
-            if (moveHistory.Count == 0) return;
+            // Blitz'te geri alıp tekrar girerek süre biriktirilemesin
+            if (Blitz || moveHistory.Count == 0) return;
 
             Sfx.Undo();
             ICommand lastCommand = moveHistory.Pop();
@@ -574,7 +590,8 @@ namespace gameManagement
                 remainingHint = remainingHint,
                 elapsed = uiBuilder.ElapsedSeconds,
                 autoSolveOffered = _autoSolveOffered,
-                counted = _counted
+                counted = _counted,
+                blitzBudget = uiBuilder.BlitzBudget
             };
 
             for (int i = 0; i < 81; i++)
@@ -627,6 +644,8 @@ namespace gameManagement
             boardUI.ClearSelection();
 
             uiBuilder.ElapsedSeconds = data.elapsed;
+            Blitz = data.blitzBudget > 0f;
+            uiBuilder.SetBlitzBudget(data.blitzBudget);
             uiBuilder.UpdateMistakeCountUI(mistakes);
             uiBuilder.UpdateHintUI(remainingHint);
             uiBuilder.UpdateRemainingNumbersUI(remainingNumber);
@@ -678,6 +697,7 @@ namespace gameManagement
                 {
                     _wasCorrect = true;
                     _manager.puzzleMatris[r, c] = _number;
+                    _manager.uiBuilder.AddBlitzTime(BlitzBonus);
                     _manager.remainingNumber[_number] -= 1;
                     _manager.uiBuilder.UpdateRemainingNumbersUI(_manager.remainingNumber);
                     _manager.uiBuilder.SetPlayerCell(_index, _number, false);
@@ -688,10 +708,11 @@ namespace gameManagement
                     _wasCorrect = false;
                     _manager.mistakes++;
                     Sfx.Error();
+                    _manager.uiBuilder.AddBlitzTime(-BlitzPenalty);
                     _manager.uiBuilder.SetPlayerCell(_index, _number, true);
                     _manager.uiBuilder.UpdateMistakeCountUI(_manager.mistakes);
 
-                    if (GameSettings.StrikeRuleEnabled && _manager.mistakes >= 3)
+                    if (!_manager.Blitz && GameSettings.StrikeRuleEnabled && _manager.mistakes >= 3)
                     {
                         _manager._finished = true;
                         _manager.uiBuilder.ShowGameOverDialog();
