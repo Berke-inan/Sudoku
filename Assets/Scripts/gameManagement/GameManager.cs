@@ -29,6 +29,7 @@ namespace gameManagement
         private bool _autoSolveOffered = false;
         private Difficulty currentDifficulty = Difficulty.Medium;
         public bool Blitz; // sonraki yeni oyunun modu; devam edilen oyunda kayıttan gelir
+        public bool Fog;   // Savaş Sisi, Blitz ile birlikte seçilemez
         private static readonly float[] BlitzSeconds = { 300f, 420f, 600f };
         private const float BlitzBonus = 3f, BlitzPenalty = 10f;
         private bool _finished = false;
@@ -85,6 +86,7 @@ namespace gameManagement
 
             uiBuilder.LoadMatrixToUI(puzzleMatris);
             uiBuilder.SetBlitzBudget(Blitz ? BlitzSeconds[(int)difficulty] : 0f);
+            boardUI.SetFog(Fog);
             SaveGame();
         }
 
@@ -438,6 +440,8 @@ namespace gameManagement
             // 3. Bulunan veya seçilen hedef hücre için ipucu komutunu çalıştır
             CountAsPlayed();
             Sfx.Hint();
+            // Sisteki rastgele hücreye verilen ipucu görünsün diye o hücre aydınlatılır
+            if (Fog && boardUI.SelectedIndex != targetRow * 9 + targetCol) boardUI.SelectCell(targetRow * 9 + targetCol);
             ICommand hintCommand = new HintCommand(this, targetRow, targetCol);
             hintCommand.Execute();
             moveHistory.Push(hintCommand);
@@ -518,8 +522,8 @@ namespace gameManagement
                 float timeLeft = Blitz ? uiBuilder.TimeLeft : 0f;
                 int score = GameStats.Score(currentDifficulty, seconds, mistakes, hintsUsed);
                 bool newBest = GameStats.RecordWin(currentDifficulty, seconds, score, mistakes, hintsUsed);
-                var quests = GameStats.RecordQuestWin(currentDifficulty, seconds, mistakes, hintsUsed, Blitz);
-                var badges = GameStats.AwardBadges(currentDifficulty, seconds, mistakes, hintsUsed, Blitz, timeLeft);
+                var quests = GameStats.RecordQuestWin(currentDifficulty, seconds, mistakes, hintsUsed, Blitz, Fog);
+                var badges = GameStats.AwardBadges(currentDifficulty, seconds, mistakes, hintsUsed, Blitz, timeLeft, Fog);
                 uiBuilder.ShowWinDialog(score, newBest, badges, quests);
                 return;
             }
@@ -591,7 +595,8 @@ namespace gameManagement
                 elapsed = uiBuilder.ElapsedSeconds,
                 autoSolveOffered = _autoSolveOffered,
                 counted = _counted,
-                blitzBudget = uiBuilder.BlitzBudget
+                blitzBudget = uiBuilder.BlitzBudget,
+                fog = Fog
             };
 
             for (int i = 0; i < 81; i++)
@@ -642,6 +647,8 @@ namespace gameManagement
 
             for (int i = 0; i < 81; i++) boardUI.SetNotesMask(i, data.notes[i]);
             boardUI.ClearSelection();
+            Fog = data.fog;
+            boardUI.SetFog(Fog);
 
             uiBuilder.ElapsedSeconds = data.elapsed;
             Blitz = data.blitzBudget > 0f;

@@ -57,6 +57,8 @@ namespace gameManagement
             ("WEEK CHAMPION", "Finish all weekly quests in a week"),
             ("BLITZ START", "Win a Blitz game"),
             ("BEAT THE CLOCK", "Win Blitz with 2 minutes left"),
+            ("NIGHT OWL", "Win a Fog of War game"),
+            ("THROUGH THE MIST", "Win Fog of War on Hard"),
         };
 
         public const int FreezePrice = 5000, MaxFreezes = 2;
@@ -100,7 +102,7 @@ namespace gameManagement
         }
 
         public const int QuestsPerDay = 3;
-        const int WinQuest = 0, HardQuest = 1, FlawlessQuest = 2, NoHintQuest = 3, NotesQuest = 4, TwoWinsQuest = 5, FastQuest = 6, BlitzQuest = 7;
+        const int WinQuest = 0, HardQuest = 1, FlawlessQuest = 2, NoHintQuest = 3, NotesQuest = 4, TwoWinsQuest = 5, FastQuest = 6, BlitzQuest = 7, FogQuest = 8;
 
         // Görev havuzu; yeni özellik geldikçe buraya da görev eklenir
         public static readonly (string name, int target, int reward)[] Quests =
@@ -113,6 +115,7 @@ namespace gameManagement
             ("Solve 2 puzzles", 2, 1000),
             ("Solve in under 10 minutes", 1, 750),
             ("Solve a Blitz puzzle", 1, 1000),
+            ("Solve a Fog of War puzzle", 1, 1000),
         };
 
         public static readonly (string name, int target, int reward)[] WeeklyQuests =
@@ -123,8 +126,9 @@ namespace gameManagement
             ("Add 100 notes", 100, 2000),
             ("Solve 5 without hints", 5, 3000),
             ("Solve 5 Blitz puzzles", 5, 4000),
+            ("Solve 3 Fog of War puzzles", 3, 4000),
         };
-        const int TenWinsWeekly = 0, HardWeekly = 1, FlawlessWeekly = 2, NotesWeekly = 3, NoHintWeekly = 4, BlitzWeekly = 5;
+        const int TenWinsWeekly = 0, HardWeekly = 1, FlawlessWeekly = 2, NotesWeekly = 3, NoHintWeekly = 4, BlitzWeekly = 5, FogWeekly = 6;
 
         // Gün 0 (2020-01-01) çarşamba; +2 ile haftalar pazartesi başlar
         static int Week => (Today() + 2) / 7;
@@ -159,7 +163,7 @@ namespace gameManagement
         }
 
         // Kazanılan oyunu görevlere işler, bu oyunla tamamlananların adlarını döndürür
-        public static List<string> RecordQuestWin(Difficulty difficulty, float seconds, int mistakes, int hintsUsed, bool blitz = false)
+        public static List<string> RecordQuestWin(Difficulty difficulty, float seconds, int mistakes, int hintsUsed, bool blitz = false, bool fog = false)
         {
             var data = LoadForToday();
             var completed = new List<string>();
@@ -187,6 +191,11 @@ namespace gameManagement
             {
                 Daily(data, BlitzQuest, completed);
                 Weekly(data, BlitzWeekly, completed);
+            }
+            if (fog)
+            {
+                Daily(data, FogQuest, completed);
+                Weekly(data, FogWeekly, completed);
             }
 
             Save(data);
@@ -355,7 +364,7 @@ namespace gameManagement
 
         // RecordWin'den sonra çağrılır; yalnızca bu kazanmayla yeni açılan rozetlerin adlarını döndürür
         public static List<string> AwardBadges(Difficulty difficulty, float seconds, int mistakes, int hintsUsed,
-            bool blitz = false, float timeLeft = 0f)
+            bool blitz = false, float timeLeft = 0f, bool fog = false)
         {
             var data = Load();
             int wins = 0;
@@ -387,6 +396,8 @@ namespace gameManagement
                 data.weekSweptOnce,
                 blitz,
                 blitz && timeLeft >= 120f,
+                fog,
+                fog && hard,
             };
 
             var unlocked = Unlock(data, earned);

@@ -128,6 +128,25 @@ namespace Ui
             OnCellClickedEvent?.Invoke(index);
         }
 
+        // Savaş Sisi: yalnızca seçili hücrenin satırı, sütunu ve kutusu görünür
+        private bool _fog;
+
+        public void SetFog(bool on)
+        {
+            _fog = on;
+            ApplyFog();
+        }
+
+        private void ApplyFog()
+        {
+            for (int i = 0; i < 81; i++)
+            {
+                if (_cells[i] == null) continue;
+                bool lit = _cells[i].ClassListContains("cell--selected") || _cells[i].ClassListContains("cell--related");
+                _cells[i].EnableInClassList("cell--fog", _fog && !lit);
+            }
+        }
+
         public void SelectCell(int index)
         {
             if (SelectedIndex == index)
@@ -151,6 +170,7 @@ namespace Ui
                 if (r == selRow || c == selCol || b == selBox)
                     _cells[i].AddToClassList("cell--related");
             }
+            ApplyFog();
 
             string clickedNumber = _cellLabels[index].text;
             if (!string.IsNullOrEmpty(clickedNumber) && int.TryParse(clickedNumber, out int num))
@@ -258,6 +278,7 @@ namespace Ui
         {
             ClearHighlights();
             SelectedIndex = -1;
+            ApplyFog();
         }
 
         private void ClearHighlights()

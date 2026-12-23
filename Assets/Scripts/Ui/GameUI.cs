@@ -350,18 +350,26 @@ namespace Ui
         private void OnNewGameClicked()
         {
             Sfx.Menu();
-            var blitz = new Button(() => { Sfx.Menu(); _dialogUI.CloseDialog(); StartNewGame(true); }) { name = "BtnBlitz", text = "BLITZ" };
-            blitz.AddToClassList("dialog-btn");
-            blitz.AddToClassList("freeze-btn");
-            blitz.AddToClassList("quests-btn");
+            var modes = new VisualElement();
+            modes.Add(ModeButton("BtnBlitz", "BLITZ", () => StartNewGame(true)));
+            modes.Add(ModeButton("BtnFog", "FOG OF WAR", () => StartNewGame(false, true)));
 
             _dialogUI.ShowMessage(
                 "NEW GAME",
                 "Choose a mode. Current progress will be lost.",
                 "CLASSIC", () => StartNewGame(false),
                 "CANCEL", null,
-                blitz
+                modes
             );
+        }
+
+        private Button ModeButton(string name, string text, System.Action start)
+        {
+            var button = new Button(() => { Sfx.Menu(); _dialogUI.CloseDialog(); start(); }) { name = name, text = text };
+            button.AddToClassList("dialog-btn");
+            button.AddToClassList("freeze-btn");
+            button.AddToClassList("quests-btn");
+            return button;
         }
 
         private void BuildDifficultyMenu()
@@ -498,9 +506,10 @@ namespace Ui
             );
         }
 
-        private void StartNewGame(bool blitz)
+        private void StartNewGame(bool blitz, bool fog = false)
         {
             gameManager.Blitz = blitz;
+            gameManager.Fog = fog;
             StartNewGame();
         }
 
@@ -562,6 +571,7 @@ namespace Ui
         {
             _timerRunning = false;
             Sfx.Win();
+            _boardUI.SetFog(false);
             _boardUI.PlayWinWave();
             string badgeText = newBadges.Count > 0 ? $"\n\nNew badges:\n{string.Join("\n", newBadges)}" : "";
             if (doneQuests.Count > 0) badgeText = $"\n\nQuests done:\n{string.Join("\n", doneQuests)}" + badgeText;

@@ -398,6 +398,16 @@
     transition-property: background-color;
 }
 
+/* Savaş Sisi: aynı sayı/hata vurguları sisin içinden belli olmasın diye en sonda ve yüksek özgüllükte */
+.cell.cell--fog,
+.cell.cell--given.cell--fog {
+    background-color: rgb(70, 67, 62);
+}
+.cell--fog > .cell__number,
+.cell--fog > .cell__pencil-container {
+    opacity: 0;
+}
+
 /* ── SETTINGS BUTTON (sol üst, numpad tuşlarıyla aynı dil) ── */
 .settings-btn {
     position: absolute;
