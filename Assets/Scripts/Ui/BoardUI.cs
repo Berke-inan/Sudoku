@@ -216,6 +216,17 @@ namespace Ui
             ClearRelatedPencilMarks(index, number);
         }
 
+        // Kazanınca sol üstten sağ alta doğru yayılan yeşil dalga
+        public void PlayWinWave()
+        {
+            for (int i = 0; i < 81; i++)
+            {
+                var cell = _cells[i];
+                long delay = (i / 9 + i % 9) * 60;
+                cell.schedule.Execute(() => cell.AddToClassList("cell--win")).StartingIn(delay);
+            }
+        }
+
         public void ClearCell(int index)
         {
             _cellLabels[index].text = "";
@@ -236,6 +247,7 @@ namespace Ui
         {
             _cells[index].RemoveFromClassList("cell--given");
             _cells[index].RemoveFromClassList("cell--error");
+            _cells[index].RemoveFromClassList("cell--win");
             _cellLabels[index].RemoveFromClassList("cell__number--given");
             _cellLabels[index].RemoveFromClassList("cell__number--player");
             _cellLabels[index].RemoveFromClassList("cell__number--error");
@@ -257,6 +269,24 @@ namespace Ui
                 _cells[i].RemoveFromClassList("cell--related");
                 _cells[i].RemoveFromClassList("cell--same-number");
             }
+        }
+
+        public int GetCellNumber(int index) => int.TryParse(_cellLabels[index].text, out int n) ? n : 0;
+        public bool IsCellHint(int index) => _cellLabels[index].ClassListContains("cell__number--hint");
+
+        // Notlar bit maskesi olarak okunur/yazılır (bit n = n rakamı notu açık), auto-save için
+        public int GetNotesMask(int index)
+        {
+            int mask = 0;
+            for (int n = 1; n <= 9; n++)
+                if (!string.IsNullOrEmpty(_pencilLabels[index, n].text)) mask |= 1 << n;
+            return mask;
+        }
+
+        public void SetNotesMask(int index, int mask)
+        {
+            for (int n = 1; n <= 9; n++)
+                _pencilLabels[index, n].text = (mask & (1 << n)) != 0 ? n.ToString() : "";
         }
 
         public bool IsCellGiven(int index) => _cells[index].ClassListContains("cell--given");

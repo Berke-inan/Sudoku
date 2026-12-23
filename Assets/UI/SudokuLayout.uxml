@@ -23,5 +23,15 @@
         
         <ui:Label name="TimerLabel" text="00:00" class="timer"/>
         <ui:Label name="MistakesLabel" text="" class="mistakes" style="justify-content: flex-start;"/>
+        <ui:Button name="BtnStats" class="settings-btn stats-btn">
+            <ui:VisualElement picking-mode="Ignore" class="stats-btn__bar" style="height: 24px;"/>
+            <ui:VisualElement picking-mode="Ignore" class="stats-btn__bar" style="height: 48px;"/>
+            <ui:VisualElement picking-mode="Ignore" class="stats-btn__bar" style="height: 36px;"/>
+        </ui:Button>
+        <ui:Button name="BtnSettings" class="settings-btn">
+            <ui:VisualElement picking-mode="Ignore" class="settings-btn__line"/>
+            <ui:VisualElement picking-mode="Ignore" class="settings-btn__line settings-btn__line--short"/>
+            <ui:VisualElement picking-mode="Ignore" class="settings-btn__line"/>
+        </ui:Button>
     </ui:VisualElement>
 </ui:UXML>

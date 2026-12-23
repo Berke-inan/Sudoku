@@ -24,9 +24,13 @@ namespace gameManagement
         private int[] remainingNumber = new int[10];
 
         private int mistakes = 0;
-        private int remainingHint = 30;
-        private int remainingSmartClears = 3;
+        private const int HintLimit = 30; // test değeri, yayında 3
+        private int remainingHint = HintLimit;
         private bool _autoSolveOffered = false;
+        private Difficulty currentDifficulty = Difficulty.Medium;
+        private bool _finished = false;
+        private bool _counted = false; // bu oyun istatistikte "oynandı" sayıldı mı
+        private float _saveTimer = 0f;
 
         private Stack<ICommand> moveHistory = new Stack<ICommand>();
 
@@ -35,17 +39,33 @@ namespace gameManagement
             uiBuilder.OnNumberEntered += CheckPlayerInput;
             uiBuilder.OnDifficultyChangedEvent += StartNewGame;
 
-            StartNewGame(Difficulty.Medium);
+            if (GameSave.TryLoad(out SaveData saved))
+                uiBuilder.ShowContinueDialog(() => LoadSavedGame(saved), () => StartNewGame(Difficulty.Medium));
+            else
+                StartNewGame(Difficulty.Medium);
         }
+
+        // Anlık kayıt yetmez (uygulama aniden kapanabilir), süre için de 5 sn'de bir kaydet
+        void Update()
+        {
+            _saveTimer += Time.unscaledDeltaTime;
+            if (_saveTimer < 5f) return;
+            _saveTimer = 0f;
+            SaveGame();
+        }
+
+        void OnApplicationPause(bool paused) { if (paused) SaveGame(); }
+        void OnApplicationQuit() => SaveGame();
 
         public void StartNewGame(Difficulty difficulty)
         {
+            currentDifficulty = difficulty;
+            _finished = false;
+            _counted = false;
             mistakes = 0;
-            remainingHint = 30;
-            remainingSmartClears = 3;
+            remainingHint = HintLimit;
             _autoSolveOffered = false;
 
-            uiBuilder.UpdateSmartClearUI(remainingSmartClears);
             uiBuilder.UpdateMistakeCountUI(0);
             uiBuilder.UpdateHintUI(remainingHint);
             moveHistory.Clear();
@@ -60,6 +80,7 @@ namespace gameManagement
             }
 
             uiBuilder.LoadMatrixToUI(puzzleMatris);
+            SaveGame();
         }
 
         private bool CreatePuzzle(Difficulty difficulty)
@@ -69,9 +90,9 @@ namespace gameManagement
 
             // Boşaltılacak hücre sayıları artırıldı
             if (difficulty == Difficulty.Easy)
-                cellsToRemove = 35;
+                cellsToRemove = 42;
             else if (difficulty == Difficulty.Medium)
-                cellsToRemove = 45;
+                cellsToRemove = 50;
             else if (difficulty == Difficulty.Hard)
                 cellsToRemove = 55;
 
@@ -142,48 +163,15 @@ namespace gameManagement
                 }
             }
 
-            // AŞAMA 2: Hedefe Ulaşılamadıysa Tekli Rastgele Silme İle Tamamla
-            if (removed < cellsToRemove)
-            {
-                List<int> fullList = new List<int>();
-                for (int i = 0; i < 81; i++) fullList.Add(i);
-
-                for (int i = 0; i < fullList.Count; i++)
-                {
-                    int temp = fullList[i];
-                    int randomIndex = UnityEngine.Random.Range(i, fullList.Count);
-                    fullList[i] = fullList[randomIndex];
-                    fullList[randomIndex] = temp;
-                }
-
-                foreach (int index in fullList)
-                {
-                    if (removed >= cellsToRemove) break;
-
-                    int r = index / 9, c = index % 9;
-
-                    if (puzzleMatris[r, c] == 0) continue;
-
-                    int temp = puzzleMatris[r, c];
-                    puzzleMatris[r, c] = 0;
-
-                    if (GetSolutionCount(puzzleMatris) == 1)
-                    {
-                        remainingNumber[temp] += 1;
-                        removed++;
-                    }
-                    else
-                    {
-                        puzzleMatris[r, c] = temp;
-                    }
-                }
-            }
-
-            // Her iki yönteme rağmen yeterince hücre silinemiyorsa false döndür, yeniden denesin
+            // Simetrik silmeyle hedefe ulaşılamadıysa false döndür, yeniden denesin (simetri her seviyede zorunlu)
             if (removed < cellsToRemove)
             {
                 return false;
             }
+
+            // Zorluk filtresi: Medium sadece "tek aday" ile, Hard tek aday + gizli tek ile çözülebiliyorsa reddedilir
+            if (difficulty == Difficulty.Medium && IsSolvableBySingles(puzzleMatris, false)) return false;
+            if (difficulty == Difficulty.Hard && IsSolvableBySingles(puzzleMatris, true)) return false;
 
             // Başarılıysa UI ve Başlangıç Yedeklerini Al
             uiBuilder.UpdateRemainingNumbersUI(remainingNumber);
@@ -205,11 +193,10 @@ namespace gameManagement
 
         public void RestartCurrentPuzzle()
         {
+            _finished = false;
             mistakes = 0;
-            remainingHint = 3;
-            remainingSmartClears = 3; // Eğer kullanıyorsan
+            remainingHint = HintLimit;
 
-            uiBuilder.UpdateSmartClearUI(remainingSmartClears);
             uiBuilder.UpdateMistakeCountUI(0);
             uiBuilder.UpdateHintUI(remainingHint);
             moveHistory.Clear();
@@ -228,6 +215,7 @@ namespace gameManagement
             // UI'ı bu orjinal duruma göre tekrar yükle
             uiBuilder.UpdateRemainingNumbersUI(remainingNumber);
             uiBuilder.LoadMatrixToUI(puzzleMatris);
+            SaveGame();
         }
 
         private int GetSolutionCount(int[,] grid)
@@ -285,6 +273,88 @@ namespace gameManagement
             }
 
             return solutionCount;
+        }
+
+        // Sadece tek aday (naked single) ve istenirse gizli tek (hidden single) ile bulmaca bitiyor mu?
+        private bool IsSolvableBySingles(int[,] puzzle, bool allowHiddenSingles)
+        {
+            int[,] g = (int[,])puzzle.Clone();
+            bool progress = true;
+
+            while (progress)
+            {
+                progress = false;
+
+                for (int r = 0; r < 9; r++)
+                {
+                    for (int c = 0; c < 9; c++)
+                    {
+                        if (g[r, c] != 0) continue;
+                        List<int> candidates = GetValidCandidates(g, r, c);
+                        if (candidates.Count == 1)
+                        {
+                            g[r, c] = candidates[0];
+                            progress = true;
+                        }
+                    }
+                }
+
+                if (!progress && allowHiddenSingles) progress = FillOneHiddenSingle(g);
+            }
+
+            for (int r = 0; r < 9; r++)
+                for (int c = 0; c < 9; c++)
+                    if (g[r, c] == 0) return false;
+
+            return true;
+        }
+
+        private bool FillOneHiddenSingle(int[,] g)
+        {
+            for (int r = 0; r < 9; r++)
+            {
+                for (int c = 0; c < 9; c++)
+                {
+                    if (g[r, c] != 0) continue;
+
+                    foreach (int d in GetValidCandidates(g, r, c))
+                    {
+                        if (IsOnlyPlaceInAnyUnit(g, r, c, d))
+                        {
+                            g[r, c] = d;
+                            return true;
+                        }
+                    }
+                }
+            }
+
+            return false;
+        }
+
+        private bool IsOnlyPlaceInAnyUnit(int[,] g, int r, int c, int d)
+        {
+            bool rowOnly = true, colOnly = true, boxOnly = true;
+
+            for (int k = 0; k < 9; k++)
+            {
+                if (k != c && g[r, k] == 0 && GetValidCandidates(g, r, k).Contains(d)) rowOnly = false;
+                if (k != r && g[k, c] == 0 && GetValidCandidates(g, k, c).Contains(d)) colOnly = false;
+            }
+
+            int startRow = r - (r % 3);
+            int startCol = c - (c % 3);
+
+            for (int i = 0; i < 3; i++)
+            {
+                for (int j = 0; j < 3; j++)
+                {
+                    int rr = startRow + i, cc = startCol + j;
+                    if ((rr != r || cc != c) && g[rr, cc] == 0 && GetValidCandidates(g, rr, cc).Contains(d))
+                        boxOnly = false;
+                }
+            }
+
+            return rowOnly || colOnly || boxOnly;
         }
 
         private List<int> GetValidCandidates(int[,] grid, int row, int col)
@@ -361,9 +431,12 @@ namespace gameManagement
             }
 
             // 3. Bulunan veya seçilen hedef hücre için ipucu komutunu çalıştır
+            CountAsPlayed();
+            Sfx.Hint();
             ICommand hintCommand = new HintCommand(this, targetRow, targetCol);
             hintCommand.Execute();
             moveHistory.Push(hintCommand);
+            SaveGame();
         }
 
         public void SolvePuzzle()
@@ -381,6 +454,16 @@ namespace gameManagement
                     }
                 }
             }
+
+            CheckWinCondition();
+            SaveGame();
+        }
+
+        private void CountAsPlayed()
+        {
+            if (_counted) return;
+            _counted = true;
+            GameStats.RecordStart(currentDifficulty);
         }
 
         private void CheckPlayerInput(int index, int number)
@@ -395,9 +478,11 @@ namespace gameManagement
 
             if (puzzleMatris[r, c] == 0)
             {
+                CountAsPlayed();
                 ICommand playerMoveCommand = new PlaceCommand(this, index, number);
                 playerMoveCommand.Execute();
                 moveHistory.Push(playerMoveCommand);
+                SaveGame();
             }
         }
 
@@ -419,12 +504,19 @@ namespace gameManagement
             // Hiç boş hücre kalmadıysa oyuncu kazanmıştır
             if (emptyCellsCount == 0)
             {
-                uiBuilder.ShowWinDialog();
+                if (_finished) return; // aynı kazanma iki kez yazılmasın
+                _finished = true;
+                CountAsPlayed();
+
+                float seconds = uiBuilder.ElapsedSeconds;
+                int score = GameStats.Score(currentDifficulty, seconds, mistakes, HintLimit - remainingHint);
+                bool newBest = GameStats.RecordWin(currentDifficulty, seconds, score);
+                uiBuilder.ShowWinDialog(score, newBest);
                 return;
             }
 
-            // 5 veya daha az hücre kaldıysa ve daha önce teklif sunulmadıysa
-            if (emptyCellsCount > 0 && emptyCellsCount <= 5 && !_autoSolveOffered)
+            // 8 veya daha az hücre kaldıysa ve daha önce teklif sunulmadıysa
+            if (emptyCellsCount > 0 && emptyCellsCount <= 8 && !_autoSolveOffered)
             {
                 _autoSolveOffered = true; // Sadece bir kere sorması için true yapıyoruz
                 uiBuilder.ShowAutoSolveOfferDialog();
@@ -435,8 +527,130 @@ namespace gameManagement
         {
             if (moveHistory.Count == 0) return;
 
+            Sfx.Undo();
             ICommand lastCommand = moveHistory.Pop();
             lastCommand.Undo();
+            SaveGame();
+        }
+
+        // ---------- Auto-save ----------
+
+        public void SaveGame()
+        {
+            if (puzzleMatris == null) return;
+
+            // Biten (kazanılan ya da kaybedilen) oyun kayıtta kalmaz
+            if (_finished || CountEmptyCells() == 0)
+            {
+                GameSave.Delete();
+                return;
+            }
+
+            GameSave.Save(BuildSave());
+        }
+
+        private int CountEmptyCells()
+        {
+            int count = 0;
+            foreach (int v in puzzleMatris)
+                if (v == 0) count++;
+            return count;
+        }
+
+        private SaveData BuildSave()
+        {
+            var data = new SaveData
+            {
+                difficulty = (int)currentDifficulty,
+                solved = Flatten(solvedMatris),
+                initial = Flatten(initialPuzzleMatris),
+                puzzle = Flatten(puzzleMatris),
+                hint = new int[81],
+                errorNumber = new int[81],
+                notes = new int[81],
+                mistakes = mistakes,
+                remainingHint = remainingHint,
+                elapsed = uiBuilder.ElapsedSeconds,
+                autoSolveOffered = _autoSolveOffered,
+                counted = _counted
+            };
+
+            for (int i = 0; i < 81; i++)
+            {
+                data.hint[i] = boardUI.IsCellHint(i) ? 1 : 0;
+                data.errorNumber[i] = boardUI.IsCellError(i) ? boardUI.GetCellNumber(i) : 0;
+                data.notes[i] = boardUI.GetNotesMask(i);
+            }
+
+            return data;
+        }
+
+        // Geri alma geçmişi (undo) kaydedilmez; devam edilen oyunda ilk hamleden başlar.
+        public void LoadSavedGame(SaveData data)
+        {
+            currentDifficulty = (Difficulty)data.difficulty;
+            solvedMatris = Unflatten(data.solved);
+            initialPuzzleMatris = Unflatten(data.initial);
+            puzzleMatris = Unflatten(data.puzzle);
+            remainingNumber = CountRemaining(puzzleMatris);
+            initialRemainingNumber = CountRemaining(initialPuzzleMatris);
+
+            mistakes = data.mistakes;
+            remainingHint = data.remainingHint;
+            _autoSolveOffered = data.autoSolveOffered;
+            _counted = data.counted;
+            _finished = false;
+            moveHistory.Clear();
+
+            uiBuilder.SetDifficultyUI(currentDifficulty);
+            uiBuilder.LoadMatrixToUI(initialPuzzleMatris);
+
+            for (int i = 0; i < 81; i++)
+            {
+                int r = i / 9, c = i % 9;
+                int n = puzzleMatris[r, c];
+
+                if (initialPuzzleMatris[r, c] == 0 && n != 0)
+                {
+                    if (data.hint[i] == 1) boardUI.SetHintCell(i, n);
+                    else boardUI.SetPlayerCell(i, n, false);
+                }
+                else if (data.errorNumber[i] != 0)
+                {
+                    boardUI.SetPlayerCell(i, data.errorNumber[i], true);
+                }
+            }
+
+            for (int i = 0; i < 81; i++) boardUI.SetNotesMask(i, data.notes[i]);
+            boardUI.ClearSelection();
+
+            uiBuilder.ElapsedSeconds = data.elapsed;
+            uiBuilder.UpdateMistakeCountUI(mistakes);
+            uiBuilder.UpdateHintUI(remainingHint);
+            uiBuilder.UpdateRemainingNumbersUI(remainingNumber);
+        }
+
+        private int[] CountRemaining(int[,] puzzle)
+        {
+            var counts = new int[10];
+            for (int r = 0; r < 9; r++)
+                for (int c = 0; c < 9; c++)
+                    if (puzzle[r, c] == 0) counts[solvedMatris[r, c]]++;
+            return counts;
+        }
+
+        private static int[] Flatten(int[,] m)
+        {
+            var flat = new int[81];
+            for (int i = 0; i < 81; i++) flat[i] = m[i / 9, i % 9];
+            return flat;
+        }
+
+        private static int[,] Unflatten(int[] flat)
+        {
+            var m = new int[9, 9];
+            for (int i = 0; i < 81; i++) m[i / 9, i % 9] = flat[i];
+            return m;
         }
 
         private class PlaceCommand : ICommand
@@ -471,11 +685,13 @@ namespace gameManagement
                 {
                     _wasCorrect = false;
                     _manager.mistakes++;
+                    Sfx.Error();
                     _manager.uiBuilder.SetPlayerCell(_index, _number, true);
                     _manager.uiBuilder.UpdateMistakeCountUI(_manager.mistakes);
 
-                    if (_manager.mistakes >= 3)
+                    if (GameSettings.StrikeRuleEnabled && _manager.mistakes >= 3)
                     {
+                        _manager._finished = true;
                         _manager.uiBuilder.ShowGameOverDialog();
                     }
                 }

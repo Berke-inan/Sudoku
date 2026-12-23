@@ -1,4 +1,5 @@
 using System;
+using gameManagement;
 using UnityEngine;
 using UnityEngine.UIElements;
 
@@ -15,7 +16,7 @@ namespace Ui
         }
 
       
-        public void ShowMessage(string title, string message, string primaryBtnText, Action onPrimaryClick, string secondaryBtnText = null, Action onSecondaryClick = null)
+        public void ShowMessage(string title, string message, string primaryBtnText, Action onPrimaryClick, string secondaryBtnText = null, Action onSecondaryClick = null, VisualElement body = null)
         {
             CloseDialog(); 
 
@@ -42,11 +43,13 @@ namespace Ui
             }
 
         
+            if (body != null) box.Add(body);
+
             var btnRow = new VisualElement();
             btnRow.AddToClassList("dialog-button-row");
 
           
-            var btnPrimary = new Button(() => { onPrimaryClick?.Invoke(); CloseDialog(); }) { text = primaryBtnText };
+            var btnPrimary = new Button(() => { Sfx.Menu(); onPrimaryClick?.Invoke(); CloseDialog(); }) { text = primaryBtnText };
             btnPrimary.AddToClassList("dialog-btn");
             btnPrimary.AddToClassList("dialog-btn--primary");
             btnRow.Add(btnPrimary);
@@ -54,7 +57,7 @@ namespace Ui
             // İkinci Buton (varsa)
             if (!string.IsNullOrEmpty(secondaryBtnText))
             {
-                var btnSecondary = new Button(() => { onSecondaryClick?.Invoke(); CloseDialog(); }) { text = secondaryBtnText };
+                var btnSecondary = new Button(() => { Sfx.Menu(); onSecondaryClick?.Invoke(); CloseDialog(); }) { text = secondaryBtnText };
                 btnSecondary.AddToClassList("dialog-btn");
                 btnSecondary.AddToClassList("dialog-btn--no"); 
                 btnRow.Add(btnSecondary);

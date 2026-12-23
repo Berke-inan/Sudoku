@@ -389,3 +389,62 @@
 .dialog-btn--primary:hover { background-color: rgb(65, 62, 58); }
 
 .dialog-btn--stacked { margin-bottom: 25px; }
+
+/* Kazanma dalgası (adaçayı yeşili), diğer hücre durumlarının üstüne çıkması için özgüllük yüksek */
+.cell.cell--win,
+.cell.cell--given.cell--win {
+    background-color: rgb(200, 218, 198);
+    transition-duration: 0.25s;
+    transition-property: background-color;
+}
+
+/* ── SETTINGS BUTTON (sol üst, numpad tuşlarıyla aynı dil) ── */
+.settings-btn {
+    position: absolute;
+    left: 40px;
+    top: 40px;
+    width: 100px;
+    height: 100px;
+    padding: 0;
+    margin: 0;
+    background-color: rgb(255, 254, 252);
+    border-width: 2px;
+    border-color: rgb(210, 207, 200);
+    border-radius: 12px;
+    align-items: center;
+    justify-content: center;
+    transition-duration: 0.1s;
+    transition-property: background-color;
+}
+.settings-btn:hover { background-color: rgb(235, 233, 228); }
+.settings-btn:active { background-color: rgb(220, 218, 212); }
+
+.settings-btn__line {
+    width: 44px;
+    height: 5px;
+    margin: 6px 0;
+    border-radius: 3px;
+    background-color: rgb(40, 38, 35);
+}
+.settings-btn__line--short { width: 30px; }
+
+/* İstatistik düğmesi: ayarlar düğmesinin sağ üstteki eşi, çubuk grafik simgesi */
+.stats-btn {
+    left: auto;
+    right: 40px;
+    flex-direction: row;
+    justify-content: center;
+    align-items: flex-end;
+    padding-bottom: 24px;
+}
+.stats-btn__bar {
+    width: 10px;
+    margin: 0 4px;
+    border-radius: 3px;
+    background-color: rgb(40, 38, 35);
+}
+
+.dialog-toggle { margin-bottom: 40px; }
+.dialog-toggle > Label { font-size: 36px; color: rgb(40, 38, 35); min-width: 420px; }
+.dialog-toggle .unity-toggle__checkmark { width: 50px; height: 50px; }
+.dialog-toggle .unity-toggle__input { width: 50px; height: 50px; }

@@ -32,7 +32,6 @@ namespace Ui
         private Label _mistakesLabel;
         private Button _hintButton;
         private VisualElement _difficultyMenu;
-        private Button _smartClearButton;
         private Button _notesButton;
         private bool _isNotesModeActive = false;
 
@@ -43,6 +42,9 @@ namespace Ui
         private float _elapsedSeconds = 0f;
         private bool _timerRunning = false;
         private bool _isPaused = false;
+        private int _mistakeCount = 0;
+
+        public float ElapsedSeconds { get => _elapsedSeconds; set => _elapsedSeconds = value; }
 
         public event System.Action<int, int> OnNumberEntered;
         public event System.Action<Difficulty> OnDifficultyChangedEvent;
@@ -64,6 +66,7 @@ namespace Ui
 
             _timerLabel = _root.Q<Label>("TimerLabel");
             _mistakesLabel = _root.Q<Label>("MistakesLabel");
+            ApplyTimerVisibility();
 
             BuildNumpad();
             BindControlButtons();
@@ -123,6 +126,8 @@ namespace Ui
         {
             _root.Q<Button>("BtnNewGame")?.RegisterCallback<ClickEvent>(_ => OnNewGameClicked());
             _root.Q<Button>("BtnPause")?.RegisterCallback<ClickEvent>(_ => TogglePause());
+            _root.Q<Button>("BtnSettings")?.RegisterCallback<ClickEvent>(_ => ShowSettings());
+            _root.Q<Button>("BtnStats")?.RegisterCallback<ClickEvent>(_ => ShowStats());
 
             _hintButton = _root.Q<Button>("BtnHint");
             _hintButton?.RegisterCallback<ClickEvent>(_ => OnHintOrSolveClicked());
@@ -131,8 +136,83 @@ namespace Ui
             _notesButton = _root.Q<Button>("BtnNotes");
             _notesButton?.RegisterCallback<ClickEvent>(_ => ToggleNotesMode());
         }
+        public void ApplyTimerVisibility()
+        {
+            if (_timerLabel != null)
+                _timerLabel.style.display = GameSettings.TimerVisible ? DisplayStyle.Flex : DisplayStyle.None;
+        }
+
+        private void ShowSettings()
+        {
+            Sfx.Menu();
+            var body = new VisualElement();
+
+            var strike = new Toggle("3-MISTAKE RULE") { value = GameSettings.StrikeRuleEnabled };
+            strike.AddToClassList("dialog-toggle");
+            strike.RegisterValueChangedCallback(e =>
+            {
+                GameSettings.StrikeRuleEnabled = e.newValue;
+                UpdateMistakeCountUI(_mistakeCount);
+            });
+
+            var timer = new Toggle("SHOW TIMER") { value = GameSettings.TimerVisible };
+            timer.AddToClassList("dialog-toggle");
+            timer.RegisterValueChangedCallback(e =>
+            {
+                GameSettings.TimerVisible = e.newValue;
+                ApplyTimerVisibility();
+            });
+
+            var sound = new Toggle("SOUND") { value = GameSettings.SoundEnabled };
+            sound.AddToClassList("dialog-toggle");
+            sound.RegisterValueChangedCallback(e => GameSettings.SoundEnabled = e.newValue);
+
+            var vibration = new Toggle("VIBRATION") { value = GameSettings.VibrationEnabled };
+            vibration.AddToClassList("dialog-toggle");
+            vibration.RegisterValueChangedCallback(e => GameSettings.VibrationEnabled = e.newValue);
+
+            body.Add(sound);
+            body.Add(vibration);
+            body.Add(strike);
+            body.Add(timer);
+            _dialogUI.ShowMessage("SETTINGS", null, "CLOSE", null, body: body);
+        }
+
+        private void ShowStats()
+        {
+            Sfx.Menu();
+            var stats = GameStats.Load().byDifficulty;
+            var text = new System.Text.StringBuilder();
+
+            for (int i = 0; i < stats.Length; i++)
+            {
+                var s = stats[i];
+                int rate = s.played > 0 ? Mathf.RoundToInt(100f * s.won / s.played) : 0;
+                string best = s.won > 0 ? FormatTime(s.bestTime) : "--:--";
+                text.Append($"{((Difficulty)i).ToString().ToUpperInvariant()}\nPlayed {s.played}  •  Won {rate}%\nBest {best}  •  Score {s.bestScore}\n\n");
+            }
+
+            _dialogUI.ShowMessage("STATISTICS", text.ToString().TrimEnd(), "CLOSE", null);
+        }
+
+        public void ShowContinueDialog(System.Action onContinue, System.Action onNewGame)
+        {
+            _dialogUI.ShowMessage("WELCOME BACK", "You have an unfinished game.", "CONTINUE", onContinue, "NEW GAME", onNewGame);
+        }
+
+        public void SetDifficultyUI(Difficulty difficulty)
+        {
+            _currentDifficulty = difficulty;
+            if (_difficultyMenu == null) return;
+
+            int i = 0;
+            foreach (var child in _difficultyMenu.Children())
+                child.EnableInClassList("difficulty-menu__item--active", i++ == (int)difficulty);
+        }
+
         private void ToggleNotesMode()
         {
+            Sfx.Notes();
             _isNotesModeActive = !_isNotesModeActive;
             if (_notesButton != null)
             {
@@ -142,17 +222,6 @@ namespace Ui
                     _notesButton.AddToClassList("ctrl-btn--primary");
                 else
                     _notesButton.RemoveFromClassList("ctrl-btn--primary");
-            }
-        }
-
-        public void UpdateSmartClearUI(int clearsLeft)
-        {
-            if (_smartClearButton != null)
-            {
-                _smartClearButton.text = $"SMART CLEAR ({clearsLeft})";
-
-                // Hak bittiyse butonu silikleştirip tıklanmaz yapabiliriz
-                _smartClearButton.SetEnabled(clearsLeft > 0);
             }
         }
 
@@ -166,6 +235,7 @@ namespace Ui
 
         private void OnNewGameClicked()
         {
+            Sfx.Menu();
             _dialogUI.ShowMessage(
                 "NEW GAME",
                 "Are you sure you want to start a new game? Current progress will be lost.",
@@ -199,6 +269,9 @@ namespace Ui
 
         private void OnNumpadPressed(int number)
         {
+            if (number == 0) Sfx.Erase();
+            else if (_isNotesModeActive) Sfx.Notes();
+            else Sfx.Click();
             if (_isPaused || _boardUI.SelectedIndex < 0) return;
 
             int selectedIndex = _boardUI.SelectedIndex;
@@ -222,10 +295,10 @@ namespace Ui
             // NOT MODU AKTİF DEĞİLSE NORMAL ÇALIŞMA (Eski kodun aynısı)
             if (number == 0)
             {
-                if (_boardUI.IsCellError(selectedIndex) || !_boardUI.IsCellEmpty(selectedIndex))
+                // Doğru girilmiş hücreler silinmez (puzzleMatris ile tutarsız kalıyordu), onlar için Undo var
+                if (_boardUI.IsCellError(selectedIndex))
                 {
                     _boardUI.ClearCell(selectedIndex);
-                    // Opsiyonel: GameManager'da undo için silme komutu eklenebilir
                 }
                 return;
             }
@@ -235,6 +308,7 @@ namespace Ui
 
         private void SelectDifficulty(Difficulty diff, Label selectedItem)
         {
+            Sfx.Menu();
             if (_currentDifficulty == diff) return;
 
             _dialogUI.ShowMessage("WARNING", "Are you sure? Current progress will be lost.", "YES", () =>
@@ -258,6 +332,7 @@ namespace Ui
 
         private void TogglePause()
         {
+            Sfx.Menu();
             if (_isPaused) ResumeGame();
             else PauseGame();
         }
@@ -323,8 +398,9 @@ namespace Ui
 
         public void UpdateMistakeCountUI(int count)
         {
+            _mistakeCount = count;
             if (_mistakesLabel != null)
-                _mistakesLabel.text = $"✕ {count} / 3  MISTAKES";
+                _mistakesLabel.text = GameSettings.StrikeRuleEnabled ? $"✕ {count} / 3  MISTAKES" : $"✕ {count}  MISTAKES";
         }
 
         public void UpdateHintUI(int hintsLeft)
@@ -346,14 +422,21 @@ namespace Ui
             _dialogUI.ShowMessage("GAME OVER", "You've used all 3 lives. Try again!", "START NEW GAME", StartNewGame);
         }
 
-        public void ShowWinDialog()
+        public void ShowWinDialog(int score, bool newBest)
         {
             _timerRunning = false;
-            _dialogUI.ShowMessage(
+            Sfx.Win();
+            _boardUI.PlayWinWave();
+
+            void ShowDialog() => _dialogUI.ShowMessage(
                 "CONGRATULATIONS!",
-                $"You have solved the entire puzzle!\nCompletion Time: {FormatTime(_elapsedSeconds)}",
+                $"Score: {score}{(newBest ? "  (NEW BEST!)" : "")}\nCompletion Time: {FormatTime(_elapsedSeconds)}",
                 "PLAY AGAIN", StartNewGame
             );
+
+            // Dalga görünsün diye diyalog biraz gecikir; arayüz paneline bağlı değilse (testler) hemen açılır
+            if (_root?.panel != null) _root.schedule.Execute(ShowDialog).StartingIn(1100);
+            else ShowDialog();
         }
 
         /// <summary>
